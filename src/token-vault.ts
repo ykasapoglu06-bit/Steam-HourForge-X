@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import {
   closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { AuthResult } from "./auth.js";
 
 export type TokenStorage = "available" | "protected" | "unsupported" | "unavailable";
@@ -15,17 +16,9 @@ type Entry = AuthResult | Sealed | null;
 // the command line. Use ASCII on both pipes regardless of Windows code page.
 function dpapi(operation: "Protect" | "Unprotect", input: string): string {
   const root = process.env.SystemRoot || "C:\\Windows";
-  const exe = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const command = [
-    "$ErrorActionPreference = 'Stop'",
-    "Add-Type -AssemblyName System.Security",
-    "$bytes = [Convert]::FromBase64String([Console]::In.ReadToEnd())",
-    "$scope = [System.Security.Cryptography.DataProtectionScope]::CurrentUser",
-    "$result = [System.Security.Cryptography.ProtectedData]::" + operation + "($bytes, $null, $scope)",
-    "[Console]::Out.Write([Convert]::ToBase64String($result))",
-  ].join("\n");
-  const result = spawnSync(exe, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command], {
-    input, encoding: "utf8", windowsHide: true, maxBuffer: 128 * 1024, timeout: 10_000,
+  const exe = fileURLToPath(new URL("../dist/HourForge.SessionProtection.exe", import.meta.url));
+  const result = spawnSync(exe, [operation], {
+    input: input + "\n", encoding: "utf8", windowsHide: true, maxBuffer: 128 * 1024, timeout: 10_000,
     env: { SystemRoot: root, WINDIR: root, TEMP: process.env.TEMP, TMP: process.env.TMP },
     stdio: ["pipe", "pipe", "ignore"],
   });
@@ -79,7 +72,7 @@ function safely<T>(work: () => T): T {
 }
 
 export class TokenVault {
-  // Status polling must not start a PowerShell process or retain plaintext.
+  // Status polling must not start a helper process or retain plaintext.
   private checked = new Map<string, { data: string; ok: boolean }>();
   constructor(private readonly protection: Protection | null = windows) {}
 

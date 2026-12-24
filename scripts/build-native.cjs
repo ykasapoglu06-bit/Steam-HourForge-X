@@ -5,6 +5,7 @@ if (process.platform !== 'win32') {
   console.log('SAM native bridge is Windows-only; the web dashboard remains available.');
   process.exit(0);
 }
+require('./build-vault.cjs');
 const root=path.resolve(__dirname,'..');
 const compiler=path.join(process.env.WINDIR||'C:\\Windows','Microsoft.NET','Framework','v4.0.30319','csc.exe');
 if(!existsSync(compiler))throw new Error('.NET Framework C# compiler is required for the SAM bridge.');

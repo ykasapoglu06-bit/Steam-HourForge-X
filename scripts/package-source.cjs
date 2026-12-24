@@ -8,7 +8,7 @@ if(fs.existsSync(destination))throw new Error('Output already exists; use a new 
 const directories=['src','ui','tests','scripts','docs','.github'];
 const topLevel=path.relative(root,destination).split(path.sep)[0].toLowerCase();
 if(directories.includes(topLevel))throw new Error('Output cannot be inside a source directory.');
-const files=['package.json','package-lock.json','README.md','README.tr.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','CONTRIBUTING.md','.gitignore','.dockerignore','.editorconfig','.npmrc','.prettierrc','.env.example','config.example.json','Dockerfile','docker-compose.yml','tsconfig.json','vitest.config.ts','Start.bat','start-ui.vbs','native/Start.cs','native/AchievementBridge.cs','native/sam/SAM.API.dll','native/sam/LICENSE.txt'];
+const files=['package.json','package-lock.json','README.md','README.tr.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','CONTRIBUTING.md','.gitignore','.dockerignore','.editorconfig','.npmrc','.prettierrc','.env.example','config.example.json','Dockerfile','docker-compose.yml','tsconfig.json','vitest.config.ts','Start.bat','start-ui.vbs','native/Start.cs','native/SessionProtection.cs','native/AchievementBridge.cs','native/sam/SAM.API.dll','native/sam/LICENSE.txt'];
 const manifest=[];
 function copy(relative){
   const source=path.join(root,relative),target=path.join(destination,relative);

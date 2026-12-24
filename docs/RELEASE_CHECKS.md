@@ -2,6 +2,8 @@
 
 ## 3.2.0 · Large library benchmark
 
+On Windows, the package includes a .NET Framework helper for the existing CurrentUser DPAPI storage format. Build and test commands compile the helper from `native/SessionProtection.cs`. The integration test uses synthetic data, exercises protection, reload, renewal, damaged storage and explicit removal of protection, and never connects to Steam.
+
 On Windows, run `npm run build` and `npm run benchmark:desktop`. The harness creates isolated synthetic data with 5,001 library entries, one completed goal, 5,000 eligible games and 31 priorities. The last matching title must open group 4,969. Only 40 group rows and 60 game cards are mounted on their respective first pages. Real accounts and Steam requests are excluded.
 
 | WebView2, same PC | 3.1.0 | 3.2.0 |

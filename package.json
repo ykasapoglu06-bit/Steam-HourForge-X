@@ -19,6 +19,9 @@
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
+    "predev": "node scripts/build-vault.cjs",
+    "pretest": "node scripts/build-vault.cjs",
+    "pretest:watch": "node scripts/build-vault.cjs",
     "dev": "tsx watch --exclude data --exclude dist src/index.ts",
     "build": "tsc && node scripts/build-native.cjs",
     "start": "node dist/index.js",
