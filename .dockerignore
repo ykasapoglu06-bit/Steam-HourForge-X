@@ -6,6 +6,8 @@ npm-debug.log
 .git
 .vscode
 .env
+.env.*
+*.lnk
 .runtime
 config.json
 config.json.tmp

@@ -1,4 +1,4 @@
-import { load } from "cheerio";
+import { DomUtils, parseDocument } from "htmlparser2";
 
 export function parseProfile(input: string): { steamId?: string; vanity?: string } {
   const value = input.trim();
@@ -28,8 +28,12 @@ export async function resolveProfile(input: string): Promise<string> {
       next.searchParams.set('xml', '1'); url = next; continue;
     }
     if (!response.ok) throw new Error("PROFILE_UNAVAILABLE");
-    const $ = load(await response.text(), { xmlMode: true });
-    const id = $('profile > steamID64').text().trim();
+    const xml = parseDocument(await response.text(), { xmlMode: true });
+    const profile = DomUtils.findOne(el => el.name === 'profile', xml.children, false);
+    if (!profile) throw new Error("PROFILE_UNAVAILABLE");
+    const ids = profile.children.filter(el => 'name' in el && el.name === 'steamID64');
+    if (ids.length !== 1) throw new Error("PROFILE_UNAVAILABLE");
+    const id = DomUtils.textContent(ids[0]!).trim();
     if (!/^\d{17}$/.test(id)) throw new Error("PROFILE_UNAVAILABLE");
     return id;
   }

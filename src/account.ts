@@ -1,14 +1,14 @@
 import SteamUser from "steam-user";
 import {readRuntime,saveRuntime} from "./runtime-state.js";
 import { readProfile, saveProfile, clearProfile, safeAvatar, safeVanity } from './profile-cache.js';
-import { gameBatch, batchCount } from "./all-games.js";
+import { gameRotation, MAX_SIMULTANEOUS_GAMES } from "./all-games.js";
 import QRCode from "qrcode";
 import { resolveProfile } from "./profiles.js";
 import { readAchievements } from "./achievements.js";
 import { readCardQueue, type CardGame } from "./cards.js";
 import { EventEmitter } from "events";
 import { join } from "path";
-import type { AccountConfig, AppConfig } from "./config.js";
+import type { AccountConfig, AccountPreferences, AppConfig } from "./config.js";
 import {
   authenticate,
   clearSavedToken,
@@ -17,6 +17,7 @@ import {
   persistToken,
   loginError,
   type AuthChallenge,
+  type AuthResult,
 } from "./auth.js";
 import { log as rootLog } from "./logger.js";
 
@@ -31,12 +32,42 @@ export type AccountStatus =
   | "skipped"
   | "error";
 
+// Three missed five-minute checks invalidate a comparison. Cached totals can
+// still be shown and used for goals, but are never treated as fresh samples.
+const PLAYTIME_MAX_AGE = 15 * 60_000;
+const TOKEN_ERROR = "TOKEN_UNAVAILABLE";
+
+export interface LibraryGame {
+  appid: number;
+  name: string;
+  playtimeMinutes: number;
+  waitReason: "active" | "paused" | "offline" | "goal" | "cards" | "full" | "unselected" | "group";
+  /** One-based queue position, including the current group. */
+  waitGroup?: number;
+  playtimeDeltaMinutes: number | null;
+  /** Unix milliseconds at the second successful measurement. */
+  measuredAt: number | null;
+}
+
+export function orderedGames(ids:number[], order:number[]) {
+  if(!order?.length)return ids;
+  const remaining=new Set(ids);
+  const sorted=order.filter(id=>remaining.delete(id));
+  return sorted.concat([...remaining]);
+}
+
 export interface AccountState {
+  gameOrder:number[];
+  goalPace:Record<string,number>;
+  hasCustomProfile:boolean;
+  pauseReason:'manual'|'local'|'steam'|null;
+  playingAppId:number|null;
   name: string;
   label: string;
   enabled: boolean;
   priorityGames: number[];
   rotationMinutes: number;
+  balancedRotation: boolean;
   qrCode: string | null;
   qrExpiresAt: number | null;
   libraryRefreshing: boolean;
@@ -51,7 +82,7 @@ export interface AccountState {
   connectedSince: Date | null;
   mode: "hours" | "cards" | "fixed";
   manualPaused: boolean;
-  library: { appid: number; name: string; playtimeMinutes: number }[];
+  library: LibraryGame[];
   cardStatus: "waiting" | "checking" | "ready" | "error";
   cardQueue: CardGame[];
   cardCheckedAt: number | null;
@@ -88,6 +119,12 @@ export type ClaimConflictCheck = (
   steamAccountName: string | null,
 ) => string | null;
 
+type LoginAttempt = {
+  method: AccountConfig['loginMethod'];
+  credentials?: {accountName:string; password:string};
+  commit?: (settings:Partial<AccountConfig>,saveToken:()=>void)=>void;
+};
+
 export class SteamAccount extends EventEmitter {
   private client: SteamUser;
   private log: ReturnType<typeof rootLog.child>;
@@ -108,12 +145,18 @@ export class SteamAccount extends EventEmitter {
   private libraryRefreshTask: Promise<void> | null = null;
   private libraryTimer: ReturnType<typeof setInterval> | null = null;
   private lastLibraryAttempt = 0;
+  private sampledAt: number | null = null;
+  private playtimeSamples = new Map<number, number>();
   private batchIndex = 0;
+  private rotatingOrder: number[] = [];
   private batchStartedAt = 0;
+  private rotationTimer: ReturnType<typeof setTimeout> | null = null;
   private suspendedAt:number|null=null;
   private savedRemainingMs:number|null=null;
   private checkpointTimer:ReturnType<typeof setInterval>|null=null;
   private steamBlocked = false;
+  private localGame=0;
+  private otherGame=0;
   private webCookies: string[] = [];
   private scanningCards = false;
   private lastCardAttempt = 0;
@@ -124,7 +167,7 @@ export class SteamAccount extends EventEmitter {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private sessionGeneration = 0;
   private loginPromise:Promise<void>|null=null;
-  private credentials:{accountName:string;password:string}|null=null;
+  private loginAttempt:LoginAttempt|null=null;
   private guardSubmit:((code:string)=>Promise<void>)|null=null;
   private guardBusy=false;
   private samFinishedAt=0;
@@ -139,6 +182,7 @@ export class SteamAccount extends EventEmitter {
     config: AccountConfig,
     settings: AppConfig["settings"],
     claimCheck?: ClaimConflictCheck,
+    private readonly currentGame?:(steamId:string|null)=>number,
   ) {
     super();
     this.config = config;
@@ -147,7 +191,10 @@ export class SteamAccount extends EventEmitter {
     this.log = rootLog.child({ account: config.name });
 
     const tokenPath = join(settings.dataDirectory, "tokens", `${config.name}.txt`);
-    const saved = readSavedToken(tokenPath);
+    let saved: AuthResult | null = null;
+    let tokenError = false;
+    try { saved = readSavedToken(tokenPath); }
+    catch { tokenError = true; }
 
     this.client = new SteamUser({
       machineIdType: SteamUser.EMachineIDType.PersistentRandom,
@@ -163,17 +210,20 @@ export class SteamAccount extends EventEmitter {
       enabled: config.enabled,
       priorityGames: [...config.priorityGames],
       rotationMinutes: config.rotationMinutes,
+      balancedRotation: config.balancedRotation,
+      gameOrder:[...(config.gameOrder??[])],goalPace:{...config.goalPace},hasCustomProfile:!!config.customProfile,
+      pauseReason:null,playingAppId:null,
       qrCode: null,
       qrExpiresAt: null,
       libraryRefreshing: false,
       libraryCheckedAt: null,
       libraryError: null,
       steamAccountName: saved?.accountName ?? null,
-      status: "offline",
+      status: tokenError ? "error" : "offline",
       steamId: null,
-      gamesPlaying: config.games.includes("ALL") ? [] : [...config.games],
+      gamesPlaying: config.games.includes("ALL") ? [] : config.games.slice(0, MAX_SIMULTANEOUS_GAMES),
       isPaused: false,
-      lastError: null,
+      lastError: tokenError ? TOKEN_ERROR : null,
       connectedSince: null,
       mode: config.farmingMode,
       manualPaused: config.manualPaused,
@@ -188,20 +238,28 @@ export class SteamAccount extends EventEmitter {
       nextBatchAt: null,
       lastReportedAt: null,
       queue: [], nextGames: [], manualGames: config.manualGames.map(game=>game.appid), achievements: {}, samBusy:false,avatarUrl:null,displayName:null,vanityUrl:null,
-      loginMethod:config.loginMethod,authPhase:'idle',authChallenge:null,authError:null,
+      loginMethod:config.loginMethod,authPhase:'idle',authChallenge:null,authError:tokenError ? TOKEN_ERROR : null,
       cardSessionDrops:0,cardStartedAt:null,
     };
 
     const savedRuntime=readRuntime(settings.dataDirectory,config.name);
     if(savedRuntime){this.batchIndex=savedRuntime.group;this.savedRemainingMs=Math.min(savedRuntime.remainingMs,this.state.rotationMinutes*60000);this.state.events=savedRuntime.events;}
+    if (config.balancedRotation && savedRuntime?.cursorAppid) this.rotatingOrder = [savedRuntime.cursorAppid];
     this.state.isPaused=this.state.manualPaused;
     Object.assign(this.state,readProfile(settings.dataDirectory,config.name));
-    this.client.on('vanityURL',(value:string)=>{this.state.vanityUrl=safeVanity(value);this.cacheProfile();});
+    this.client.on('vanityURL',(value:string)=>{if(!this.stopped){this.state.vanityUrl=safeVanity(value);this.cacheProfile();}});
     this.bindEvents();
   }
 
   getState(): Readonly<AccountState> {
+    if (this.sampledAt !== null && !this.samplesFresh(Date.now())) this.resetSamples();
+    this.state.pauseReason=this.state.manualPaused?'manual':this.localGame?'local':this.steamBlocked?'steam':null;
+    this.state.playingAppId=this.localGame||this.otherGame||null;
     return this.state;
+  }
+
+  get pendingLoginName(): string | undefined {
+    return this.loginAttempt?.credentials?.accountName;
   }
 
   assertCanLogin(){
@@ -209,20 +267,11 @@ export class SteamAccount extends EventEmitter {
     if(Date.now()<this.rateLimitedUntil)throw new Error('AUTH_RATE_LIMIT');
     if(this.state.connectedSince&&['farming','paused','online'].includes(this.state.status))throw new Error('ACCOUNT_ALREADY_CONNECTED');
   }
-  async beginLogin(method:'credentials'|'qr',credentials?:{accountName:string;password:string}):Promise<void>{
+  async beginLogin(method:LoginAttempt['method'],credentials?:LoginAttempt['credentials'],commit?:LoginAttempt['commit']):Promise<void>{
     this.assertCanLogin();
     await this.stop();
-    clearSavedToken(this.config.name,this.settings.dataDirectory);
-    this.config.password=undefined;this.config.sharedSecret=undefined;this.config.loginMethod=method;
-    if(credentials)this.config.accountName=credentials.accountName;
-    this.credentials=credentials??null;this.state.loginMethod=method;this.state.authError=null;this.state.lastError=null;
-    this.state.steamId=null;this.state.steamAccountName=credentials?.accountName??null;
-    this.state.avatarUrl=null;this.state.displayName=null;this.state.vanityUrl=null;
-    this.state.library=[];this.state.achievements={};this.state.gamesPlaying=[];
-    this.state.queue=[];this.state.nextGames=[];this.state.cardQueue=[];this.allGames=[];
-    this.batchIndex=0;this.batchStartedAt=0;this.savedRemainingMs=null;this.suspendedAt=Date.now();this.completedGoals.clear();
-    this.lastCardCounts.clear();this.state.cardSessionDrops=0;this.state.cardStartedAt=null;this.currentCardAppid=null;
-    clearProfile(this.settings.dataDirectory,this.config.name);
+    this.loginAttempt={method,credentials,commit};
+    this.state.loginMethod=method;this.state.authError=null;this.state.lastError=null;
     void this.start().catch(()=>{this.state.authError='AUTH_UNAVAILABLE';});
   }
 
@@ -238,15 +287,26 @@ export class SteamAccount extends EventEmitter {
     }finally{this.guardBusy=false;}
   }
 
-  setPreferences(preferences: { priorityGames: number[]; rotationMinutes: number; label: string }, persist?: (next: AccountConfig) => void): void {
+  setPreferences(preferences: AccountPreferences, persist?: (next: AccountConfig) => void): void {
     const priorities = [...new Set(preferences.priorityGames)];
     if (priorities.some(id => !this.state.library.some(game => game.appid === id))) throw new Error("PRIORITY_NOT_OWNED");
-    const reset=JSON.stringify(priorities)!==JSON.stringify(this.config.priorityGames)||preferences.rotationMinutes!==this.config.rotationMinutes;
-    const changes = { ...preferences, priorityGames: priorities };
+    const balancedRotation = preferences.balancedRotation ?? this.config.balancedRotation;
+    const switched = balancedRotation !== this.config.balancedRotation;
+    const pinsChanged = JSON.stringify(priorities) !== JSON.stringify(this.config.priorityGames);
+    const reordered = preferences.gameOrder !== undefined;
+    if(reordered){
+      const owned=new Set(this.state.library.map(game=>game.appid));
+      if(preferences.gameOrder!.some(id=>!owned.has(id)))throw new Error("PRIORITY_NOT_OWNED");
+    }
+    const reset = reordered || switched || (!balancedRotation && pinsChanged) || preferences.rotationMinutes !== this.config.rotationMinutes;
+    const changes = { ...preferences, priorityGames: priorities, balancedRotation, gameOrder:[...new Set(preferences.gameOrder??this.state.gameOrder)] };
     persist?.({...this.config, ...changes});
     Object.assign(this.config, changes);
     this.state.priorityGames = priorities;
     this.state.rotationMinutes = preferences.rotationMinutes;
+    this.state.balancedRotation = balancedRotation;
+    this.state.gameOrder=changes.gameOrder;
+    if (switched||reordered) this.rotatingOrder = [];
     this.state.label = preferences.label;
     if(reset){this.batchIndex=0;this.batchStartedAt=Date.now();this.suspendedAt=this.state.isPaused?Date.now():null;this.savedRemainingMs=null;}
     this.refreshGames();this.checkpoint();
@@ -272,6 +332,18 @@ export class SteamAccount extends EventEmitter {
     this.libraryRefreshTask=task;return task;
   }
 
+  private samplesFresh(now: number): boolean {
+    return this.sampledAt !== null && now >= this.sampledAt && now - this.sampledAt < PLAYTIME_MAX_AGE;
+  }
+
+  private resetSamples(): void {
+    if (this.sampledAt === null) return;
+    this.sampledAt = null;
+    this.playtimeSamples.clear();
+    this.state.library = this.state.library.map(game => game.measuredAt == null ? game
+      : { ...game, playtimeDeltaMinutes: null, measuredAt: null });
+  }
+
   private async loadLibrary(generation:number):Promise<void>{
     try {
       let apps:SteamUser.UserOwnedApps['apps']=[],profileFailed=false;
@@ -283,13 +355,41 @@ export class SteamAccount extends EventEmitter {
       this.allGames=[...new Set([...configured,...[...apps.map(game=>game.appid),...licensed.map(game=>game.appid)].sort((a,b)=>a-b),...this.config.manualGames.map(game=>game.appid)])].filter(id=>id>0);
       const info=new Map(apps.map(game=>[game.appid,game])),licenseNames=new Map(licensed.map(game=>[game.appid,game.name]));
       const names:Record<number,string>={730:'Counter-Strike 2',271590:'Grand Theft Auto V Legacy',1174180:'Red Dead Redemption 2',218:'Source SDK Base 2007'};
-      this.state.library=this.allGames.map(appid=>({appid,name:names[appid]||info.get(appid)?.name||licenseNames.get(appid)||this.config.manualGames.find(game=>game.appid===appid)?.name||previous.get(appid)?.name||`App ${appid}`,playtimeMinutes:info.get(appid)?.playtime_forever??previous.get(appid)?.playtimeMinutes??0}));
+      const now = Date.now();
+      const timely = !profileFailed && now >= this.lastLibraryAttempt && now - this.lastLibraryAttempt < PLAYTIME_MAX_AGE;
+      const canCompare = timely && this.samplesFresh(now);
+      const samples = new Map<number, number>();
+      const manualNames = new Map(this.config.manualGames.map(game => [game.appid, game.name]));
+      this.state.library = this.allGames.map(appid => {
+        const app = info.get(appid);
+        const raw = app?.playtime_forever;
+        const minutes = typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 ? raw : null;
+        if (timely && minutes !== null) samples.set(appid, minutes);
+        const baseline = canCompare ? this.playtimeSamples.get(appid) : undefined;
+        const delta = minutes !== null && baseline !== undefined && minutes >= baseline ? minutes - baseline : null;
+        const old = previous.get(appid);
+        return {
+          appid,
+          name: names[appid] || app?.name || licenseNames.get(appid) || manualNames.get(appid) || old?.name || `App ${appid}`,
+          playtimeMinutes: minutes ?? old?.playtimeMinutes ?? 0,
+          playtimeDeltaMinutes: delta, measuredAt: delta === null ? null : now,
+          waitReason: "offline"
+        };
+      });
+      this.playtimeSamples = samples;
+      this.sampledAt = samples.size ? now : null;
       this.state.priorityGames=this.config.priorityGames.filter(id=>this.allGames.includes(id));
-      this.state.libraryCheckedAt=Date.now();this.state.libraryError=profileFailed?'LIBRARY_PLAYTIME_UNAVAILABLE':null;
+      this.state.libraryCheckedAt=now;this.state.libraryError=profileFailed?'LIBRARY_PLAYTIME_UNAVAILABLE':null;
       if(!this.batchStartedAt){this.batchStartedAt=Date.now()-(this.state.rotationMinutes*60000-(this.savedRemainingMs??this.state.rotationMinutes*60000));this.suspendedAt=Date.now();this.savedRemainingMs=null;}
       // Refreshing metadata must not restart the playtime rotation clock.
       this.record('library',String(this.allGames.length));this.refreshGames();this.log.info({totalGames:this.allGames.length},'Library refreshed');
-    }catch(error){if(!this.stopped&&generation===this.sessionGeneration)this.state.libraryError='LIBRARY_UNAVAILABLE';throw error;}
+    } catch (error) {
+      if (!this.stopped && generation === this.sessionGeneration) {
+        this.state.libraryError = 'LIBRARY_UNAVAILABLE';
+        this.resetSamples();
+      }
+      throw error;
+    }
   }
 
   async addGame(appid:number,persist?:(next:AccountConfig)=>void):Promise<void> {
@@ -303,10 +403,13 @@ export class SteamAccount extends EventEmitter {
     const name=(info.apps[appid]?.appinfo as any)?.common?.name;
     if(typeof name!=='string'||!name.trim())throw new Error('GAME_NOT_FOUND');
     if(this.allGames.includes(appid))throw new Error('GAME_EXISTS');
+    if(this.config.manualGames.length>=500)throw new Error('GAME_LIMIT');
     const game={appid,name:name.slice(0,200)};
     persist?.({...this.config,manualGames:[...this.config.manualGames,game]});
     this.config.manualGames.push(game);this.state.manualGames.push(appid);this.allGames.push(appid);
-    this.state.library.push({...game,playtimeMinutes:0});this.refreshGames();
+    this.state.library = [...this.state.library, { ...game, playtimeMinutes: 0,
+      playtimeDeltaMinutes: null, measuredAt: null, waitReason: "offline" }];
+    this.refreshGames();
   }
 
   async achievementsFor(appid:number) {
@@ -319,7 +422,7 @@ export class SteamAccount extends EventEmitter {
     const task=readAchievements(this.state.steamId,appid,this.webCookies).then(value=>{
       if(!this.stopped&&generation===this.sessionGeneration)this.state.achievements[appid]=value;
       return value;
-    }).finally(()=>this.achievementsPending.delete(appid));
+    }).finally(()=>{if(this.achievementsPending.get(appid)===task)this.achievementsPending.delete(appid);});
     this.achievementsPending.set(appid,task);return task;
   }
 
@@ -330,7 +433,7 @@ export class SteamAccount extends EventEmitter {
     this.state.samBusy=true;
     try{
     if(this.steamBlocked&&Date.now()-this.samFinishedAt<3000){const until=Date.now()+3000;while(this.steamBlocked&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));}
-    if(this.steamBlocked)throw new Error('SAM_GAME_RUNNING');
+    if(this.steamBlocked||this.localGame)throw new Error('SAM_GAME_RUNNING');
     const steamId=this.state.steamId,wasStarted=this.started;
     let cleanupRelease=()=>{};
     try{
@@ -350,7 +453,7 @@ export class SteamAccount extends EventEmitter {
       cleanupRelease();
       this.state.lastReportedAt=null;
       this.samFinishedAt=Date.now();
-      this.state.isPaused=this.state.manualPaused||this.steamBlocked;
+      this.state.isPaused=this.state.manualPaused||this.steamBlocked||!!this.localGame;
       if(wasStarted&&!this.shuttingDown){await this.start();const until=Date.now()+10000;while(!this.state.connectedSince&&this.state.status==='connecting'&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));}
     }
     }finally{this.state.samBusy=false;this.refreshGames();}
@@ -360,7 +463,19 @@ export class SteamAccount extends EventEmitter {
     await this.stop();
     clearSavedToken(this.config.name,this.settings.dataDirectory);
     this.config.password=undefined;this.config.sharedSecret=undefined;this.config.accountName=undefined;this.config.loginMethod='credentials';this.state.loginMethod='credentials';
+    this.config.useEnvCredentials=undefined;
+    this.resetProfile();
+  }
+
+  private resetProfile(): void {
+    this.resetSamples();
+    this.rotatingOrder = [];
     this.state.steamId=null;this.state.steamAccountName=null;this.state.gamesPlaying=[];
+    this.allGames=[];this.state.library=[];this.state.libraryCheckedAt=null;this.state.libraryError=null;
+    this.state.eligibleCardQueue=[];this.state.eligibleGameCount=0;this.state.eligiblePriorityCount=0;
+    this.state.completedGoalIds=[];this.completedGoals.clear();
+    this.state.priorityGames=[...this.config.priorityGames];
+    this.batchIndex=0;this.batchStartedAt=0;this.savedRemainingMs=null;this.suspendedAt=Date.now();
     this.state.cardQueue=[];this.state.cardCheckedAt=null;this.state.cardStatus='waiting';this.state.cardError=null;
     this.lastCardCounts.clear();this.state.cardSessionDrops=0;this.state.cardStartedAt=null;this.currentCardAppid=null;
     this.state.achievements={};this.state.lastError=null;this.state.lastReportedAt=null;
@@ -368,6 +483,7 @@ export class SteamAccount extends EventEmitter {
     this.state.batchCount=0;this.state.batchIndex=0;
     this.state.avatarUrl=null;this.state.displayName=null;this.state.vanityUrl=null;
     clearProfile(this.settings.dataDirectory,this.config.name);
+    this.checkpoint();
   }
 
   async lookupProfile(profile: string) {
@@ -380,6 +496,37 @@ export class SteamAccount extends EventEmitter {
     return { steamId, games: library.apps.map(game => ({ appid: game.appid, name: game.name || `App ${game.appid}`, playtimeMinutes: game.playtime_forever ?? 0, owned: this.allGames.includes(game.appid) })) };
   }
 
+  applyProfile(profile:unknown, persist:(next: AccountConfig)=>void) {
+    if (this.state.samBusy)throw new Error('REQUEST_BUSY');
+    const {priorityGames,gameOrder,rotationMinutes,farmingMode,balancedRotation}=this.config;
+    const settings={priorityGames:[...priorityGames],gameOrder:[...(gameOrder??[])],rotationMinutes,farmingMode,balancedRotation};
+    if(profile==='save'){
+      persist({...this.config,customProfile:settings});
+      this.config.customProfile=settings;
+      this.state.hasCustomProfile=true;
+      return;
+    }
+    if(profile==='custom'){
+      if(!this.config.customProfile)throw new Error('INVALID_SETTINGS');
+      Object.assign(settings,this.config.customProfile);
+    }else{
+      if(!['hours','cards','balanced','selected'].includes(String(profile))||typeof profile!=='string')throw new Error('INVALID_SETTINGS');
+      settings.balancedRotation=profile==='balanced';
+      settings.farmingMode=profile==='selected'?'fixed':profile==='cards'?'cards':'hours';
+    }
+    const owned=new Set(this.state.library.map(g=>g.appid));
+    if(settings.priorityGames.some(id=>!owned.has(id)))throw new Error('PRIORITY_NOT_OWNED');
+    persist({...this.config,...settings});
+    Object.assign(this.config,settings);
+    this.state.gameOrder=[...settings.gameOrder];
+    this.state.priorityGames=[...settings.priorityGames];
+    this.state.rotationMinutes=settings.rotationMinutes;
+    this.state.balancedRotation=settings.balancedRotation;
+    this.batchIndex=0;this.rotatingOrder=[];this.savedRemainingMs=null;
+    this.batchStartedAt=Date.now();this.suspendedAt=this.state.isPaused?Date.now():null;
+    this.setMode(settings.farmingMode);this.checkpoint();
+  }
+
   setMode(mode: "hours" | "cards" | "fixed"): void {
     this.state.mode = mode;
     this.config.farmingMode = mode;
@@ -387,21 +534,70 @@ export class SteamAccount extends EventEmitter {
     this.refreshGames();
   }
 
-  private freezeClock(){if(this.suspendedAt===null)this.suspendedAt=Date.now();}
+  private freezeClock(){
+    if(this.suspendedAt===null)this.suspendedAt=Date.now();
+    this.scheduleRotation(null);
+  }
+  private scheduleRotation(deadline: number | null) {
+    if (this.rotationTimer && this.state.nextBatchAt === deadline) return;
+    if (this.rotationTimer) clearTimeout(this.rotationTimer);
+    this.rotationTimer = null;
+    this.state.nextBatchAt = deadline;
+    if (deadline !== null) {
+      this.rotationTimer = setTimeout(() => {
+        this.rotationTimer = null;
+        this.refreshGames();
+        this.checkpoint();
+      }, Math.max(0, deadline - Date.now()));
+      this.rotationTimer.unref();
+    }
+  }
   private thawClock(){if(this.suspendedAt!==null){if(this.batchStartedAt)this.batchStartedAt+=Date.now()-this.suspendedAt;this.suspendedAt=null;}}
   private record(kind:string,detail=''){this.state.events.unshift({at:Date.now(),kind,detail:detail.slice(0,200)});this.state.events=this.state.events.slice(0,100);}
   checkpoint(){
     const end=this.suspendedAt??Date.now();
     const remaining=this.batchStartedAt?Math.max(0,this.state.rotationMinutes*60000-(end-this.batchStartedAt)):(this.savedRemainingMs??this.state.rotationMinutes*60000);
-    try{saveRuntime(this.settings.dataDirectory,this.config.name,{group:Math.max(0,this.batchIndex),remainingMs:Math.min(remaining,this.state.rotationMinutes*60000),manualPaused:this.state.manualPaused,events:this.state.events});this.state.runtimeError=null;}
+    try {
+      saveRuntime(this.settings.dataDirectory, this.config.name, {
+        group: Math.max(0, this.batchIndex),
+        cursorAppid: this.state.balancedRotation ? this.rotatingOrder[0] : undefined,
+        remainingMs: Math.min(remaining, this.state.rotationMinutes * 60000),
+        manualPaused: this.state.manualPaused,
+        events: this.state.events
+      });
+      this.state.runtimeError = null;
+    }
     catch{this.state.runtimeError='CONFIG_SAVE_FAILED';}
   }
-  setGoal(appid:number,minutes:number|null,persist?:(next:AccountConfig)=>void){
+  setGoal(appid:number,minutes:number|null,persist?:(next:AccountConfig)=>void,dailyMinutes?:number){
     if(!this.state.library.some(game=>game.appid===appid))throw new Error('PRIORITY_NOT_OWNED');
     if(minutes!==null&&(!Number.isSafeInteger(minutes)||minutes<1||minutes>60000000))throw new Error('INVALID_SETTINGS');
     const goals={...this.config.hourGoals};if(minutes===null)delete goals[String(appid)];else goals[String(appid)]=minutes;
-    persist?.({...this.config,hourGoals:goals});this.config.hourGoals=goals;this.state.hourGoals={...goals};this.record('goal',String(appid));this.refreshGames();this.checkpoint();
+    const pace={...this.config.goalPace};
+    if(dailyMinutes!==undefined&&(!Number.isSafeInteger(dailyMinutes)||dailyMinutes<1||dailyMinutes>1440))throw new Error('INVALID_SETTINGS');
+    if(minutes===null)delete pace[appid];else pace[appid]=dailyMinutes??pace[appid]??120;
+    persist?.({...this.config,hourGoals:goals,goalPace:pace});this.config.goalPace=pace;this.state.goalPace=pace;
+    this.config.hourGoals=goals;this.state.hourGoals={...goals};this.record('goal',String(appid));this.refreshGames();this.checkpoint();
   }
+  localGameChanged(appid:number) {
+    if(this.localGame===appid||this.stopped)return;
+    this.localGame=appid;
+    this.syncPause();
+  }
+
+  private syncPause(){
+    const paused=this.state.manualPaused||this.steamBlocked||!!this.localGame;
+    this.state.isPaused=paused;
+    if(!this.state.connectedSince||!['farming','paused'].includes(this.state.status)||this.state.samBusy)return;
+    if(paused&&this.state.status==='farming'){
+      this.updateState({status:'paused'});
+      this.client.gamesPlayed([]);
+    }else if(!paused&&this.state.status==='paused'){
+      this.updateState({status:'farming'});
+      this.refreshGames();
+    }
+  }
+
   pause(): void {
     this.freezeClock();this.config.manualPaused=true;
     this.state.manualPaused = true;
@@ -414,11 +610,11 @@ export class SteamAccount extends EventEmitter {
   }
 
   resume(): void {
-    this.config.manualPaused=false;if(!this.steamBlocked)this.thawClock();
+    this.config.manualPaused=false;
     this.state.manualPaused = false;
-    this.state.isPaused = this.steamBlocked;
+    this.state.isPaused = this.steamBlocked || !!this.localGame;
     this.record('resumed');this.checkpoint();
-    if (this.state.status === "paused" && !this.steamBlocked) {
+    if (this.state.status === "paused" && !this.state.isPaused) {
       this.updateState({ status: "farming" });
       this.refreshGames();
     }
@@ -429,7 +625,7 @@ export class SteamAccount extends EventEmitter {
     if (this.state.mode !== "hours"&&this.state.eligibleCardQueue.length) throw new Error("Kartlar bitene kadar mevcut oyun açık kalır.");
     this.batchIndex++;
     this.batchStartedAt = Date.now();if(this.suspendedAt!==null)this.suspendedAt=Date.now();
-    this.record('group',String(this.batchIndex));this.refreshGames();this.checkpoint();
+    this.record('group',String(this.batchIndex));this.refreshGames(true);this.checkpoint();
   }
 
   async checkCards(): Promise<void> {
@@ -456,7 +652,7 @@ export class SteamAccount extends EventEmitter {
       this.state.cardError = err instanceof Error ? err.message : String(err);
       this.log.warn("Card badge scan failed; see local dashboard for status");
     } finally {
-      this.scanningCards = false;
+      if(generation===this.sessionGeneration)this.scanningCards = false;
     }
   }
 
@@ -466,13 +662,14 @@ export class SteamAccount extends EventEmitter {
     if(this.isAuthenticating)throw new Error('REQUEST_BUSY');
     this.started = true;
     this.stopped = false;
-    this.sessionGeneration++;
+    const generation=++this.sessionGeneration;
     this.wasSkipped = false;
     this.lastLogOnTime = 0;
     this.state.enabled = true;
     this.state.lastReportedAt=null;
     this.lastSentGames=[];
     await this.logOn();
+    if (generation !== this.sessionGeneration) return;
     if (this.wasSkipped || this.stopped) { this.started = false; return; }
     this.checkpointTimer=setInterval(()=>this.checkpoint(),30000);
     this.logOnTimer = setInterval(() => this.logOn(), this.settings.logOnIntervalMs);
@@ -487,17 +684,33 @@ export class SteamAccount extends EventEmitter {
     this.checkpoint();await this.stop({preservePause:true});
   }
 
+  private invalidateSession(): void {
+    this.sessionGeneration++;
+    this.resetSamples();
+    this.state.connectedSince=null;
+    this.steamBlocked=false;this.otherGame=0;
+    this.state.isPaused=this.state.manualPaused||!!this.localGame;
+    this.state.lastReportedAt=null;
+    this.state.libraryRefreshing=false;
+    this.ownershipReady=false;
+    this.libraryRefreshTask=null;
+    this.scanningCards=false;
+    this.webCookies=[];
+    if(this.state.cardStatus==='checking')this.state.cardStatus='waiting';
+    this.achievementsPending.clear();
+    this.freezeClock();
+  }
+
   async stop(options:{preservePause?:boolean}={}): Promise<void> {
     this.freezeClock();this.checkpoint();
     if(this.checkpointTimer)clearInterval(this.checkpointTimer);this.checkpointTimer=null;
-    this.sessionGeneration++;
-    this.ownershipReady=false;this.libraryRefreshTask=null;this.state.libraryRefreshing=false;
+    this.invalidateSession();
     this.stopped = true;
     this.started = false;
     this.state.enabled = false;
     this.authAbort?.abort();
     if(this.loginPromise)await this.loginPromise;
-    this.guardSubmit=null;this.guardBusy=false;this.credentials=null;
+    this.guardSubmit=null;this.guardBusy=false;this.loginAttempt=null;
     this.state.authPhase='idle';this.state.authChallenge=null;this.state.authError=null;
     this.state.qrCode = null;
     this.state.qrExpiresAt = null;
@@ -510,9 +723,8 @@ export class SteamAccount extends EventEmitter {
     this.libraryTimer=null;
     this.logOnTimer = null;
     this.refreshTimer = null;
-    this.webCookies = [];
     if(!options.preservePause)this.state.manualPaused=this.config.manualPaused;
-    this.state.isPaused=this.state.manualPaused;this.steamBlocked=false;
+    this.state.isPaused=this.state.manualPaused;this.steamBlocked=false;this.localGame=0;this.otherGame=0;
     if (this.state.status === "offline" || this.state.status === "skipped") { this.updateState({ status: "offline", connectedSince: null }); return; }
 
     this.client.gamesPlayed([]);
@@ -531,13 +743,15 @@ export class SteamAccount extends EventEmitter {
   private async performLogOn(): Promise<void> {
     if (this.stopped) return;
     if (this.wasSkipped || this.isAuthenticating) return;
-    if (this.state.status === "farming") return;
-    if (this.state.status === "paused") return;
+    if (["connecting","online","farming","paused"].includes(this.state.status)) return;
     if (Date.now() - this.lastLogOnTime < this.settings.minRequestGapMs) return;
     if (Date.now() < this.rateLimitedUntil) return;
 
-    // Check if saved account is already running on another config profile
-    if (this.state.steamAccountName && this.claimCheck) {
+    const attempt=this.loginAttempt;
+    const login=attempt ? {...this.config,loginMethod:attempt.method,accountName:attempt.credentials?.accountName,
+      password:attempt.credentials?.password,sharedSecret:undefined} : this.config;
+    // The old identity is irrelevant while replacing a saved login.
+    if (!attempt && this.state.steamAccountName && this.claimCheck) {
       const conflict = this.claimCheck(this.state.steamId, this.state.steamAccountName);
       if (conflict) {
         this.wasSkipped = true;
@@ -549,9 +763,15 @@ export class SteamAccount extends EventEmitter {
       }
     }
 
-    const saved=readSavedToken(join(this.settings.dataDirectory,'tokens',`${this.config.name}.txt`));
-    if(this.config.loginMethod==='credentials'&&!this.credentials&&!this.config.password&&!saved){this.updateState({status:'offline',authPhase:'idle'});return;}
-    this.updateState({ status: "connecting",lastError:null,authError:null,authPhase:saved?'steam':this.config.loginMethod==='qr'?'qr':'credentials' });
+    const tokenPath=join(this.settings.dataDirectory,'tokens',`${this.config.name}.txt`);
+    let saved: AuthResult | null;
+    try { saved = attempt ? null : readSavedToken(tokenPath); }
+    catch {
+      this.updateState({ status: "error", lastError: TOKEN_ERROR, authError: TOKEN_ERROR, authPhase: "idle" });
+      return;
+    }
+    if(login.loginMethod==='credentials'&&!login.password&&!saved){this.updateState({status:'offline',authPhase:'idle'});return;}
+    this.updateState({ status: "connecting",lastError:null,authError:null,authPhase:saved?'steam':login.loginMethod });
     this.lastLogOnTime = Date.now();
     this.isAuthenticating = true;
     this.log.info("Connecting to Steam...");
@@ -559,11 +779,13 @@ export class SteamAccount extends EventEmitter {
     try {
       this.authAbort = new AbortController();
       const { refreshToken, accountName } = await authenticate(
-        this.credentials?{...this.config,...this.credentials}:this.config,
+        login,
         this.settings.dataDirectory,
         this.settings.qrLoginTimeoutMs,
         {
           signal: this.authAbort.signal,
+          savedToken: saved,
+          interactive: Boolean(attempt),
           onGuard:(challenge,submit)=>{if(!this.stopped){this.state.authPhase='guard';this.state.authChallenge=challenge;this.guardSubmit=submit;}},
           onQR: async url => {
             const image = await QRCode.toDataURL(url, { width: 300, margin: 4 });
@@ -577,7 +799,7 @@ export class SteamAccount extends EventEmitter {
       if (this.stopped) return;
       this.state.authPhase='steam';this.state.authChallenge=null;this.guardSubmit=null;
 
-      const resolvedAccountName = accountName ?? this.state.steamAccountName;
+      const resolvedAccountName = accountName ?? (attempt ? login.accountName : this.state.steamAccountName);
       if (resolvedAccountName && this.claimCheck) {
         const conflict = this.claimCheck(null, resolvedAccountName);
         if (conflict) {
@@ -590,9 +812,20 @@ export class SteamAccount extends EventEmitter {
         }
       }
 
-      if (accountName) {
-        this.state.steamAccountName = accountName;
+      if(attempt){
+        const settings:Partial<AccountConfig>={
+          enabled:true,loginMethod:attempt.method,accountName:resolvedAccountName??undefined,
+          password:undefined,sharedSecret:undefined,useEnvCredentials:undefined
+        };
+        const saveToken=()=>persistToken(tokenPath,refreshToken,settings.accountName);
+        const previous=this.state.steamAccountName??this.config.accountName;
+        if(attempt.commit)attempt.commit(settings,saveToken);
+        else saveToken();
+        Object.assign(this.config,settings);
+        if(!previous||previous.toLowerCase()!==resolvedAccountName?.toLowerCase())this.resetProfile();
       }
+      this.state.steamAccountName = resolvedAccountName??null;
+      this.lastLogOnTime=Date.now();
       this.client.logOn({ refreshToken });
     } catch (err) {
       if (this.stopped) return;
@@ -605,12 +838,19 @@ export class SteamAccount extends EventEmitter {
         return;
       }
 
-      const code=loginError(err);this.log.warn({code}, "Authentication failed");
+      const code=['ACCOUNT_LOGIN_EXISTS','CONFIG_SAVE_FAILED'].includes(message)?message:loginError(err);
+      this.log.warn({code}, "Authentication failed");
       if(code==='AUTH_RATE_LIMIT')this.rateLimitedUntil=Date.now()+31*60_000;
       this.updateState({ status: code==='AUTH_RATE_LIMIT'?'rate_limited':'error', lastError: code,authError:code });
     } finally {
       this.isAuthenticating = false;
-      this.credentials=null;this.guardSubmit=null;this.state.authChallenge=null;
+      if(attempt&&(this.stopped||this.wasSkipped||this.state.authError)){
+        this.wasSkipped=true;
+        this.state.loginMethod=this.config.loginMethod;
+        if(!this.stopped)this.state.enabled=this.config.enabled;
+        this.state.authPhase='idle';
+      }
+      this.loginAttempt=null;this.guardSubmit=null;this.state.authChallenge=null;
       if(this.state.authPhase!=='steam')this.state.authPhase='idle';
       this.state.qrCode = null;
       this.state.qrExpiresAt = null;
@@ -619,6 +859,7 @@ export class SteamAccount extends EventEmitter {
 
   private bindEvents(): void {
     this.client.on('ownershipCached',()=>{
+      if(this.stopped)return;
       this.ownershipReady=true;
       const generation=this.sessionGeneration;
       void (async()=>{
@@ -627,12 +868,17 @@ export class SteamAccount extends EventEmitter {
       })().catch(()=>{});
     });
     this.client.on("accountInfo", (name: string) => {
-      if (!name) return;
+      if (this.stopped || !name) return;
       this.state.displayName=name.slice(0,128);
     });
 
     this.client.on("loggedOn", async () => {
       if (this.stopped) { this.client.logOff(); return; }
+      const generation=this.sessionGeneration;
+      this.state.authPhase='idle';
+      this.state.authError=null;
+      if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+      this.reconnectTimer=null;
       this.backoffMs = 5_000;
       const steamName = this.state.steamAccountName ?? this.config.accountName ?? null;
       const steamId = this.client.steamID?.getSteamID64() ?? null;
@@ -658,10 +904,11 @@ export class SteamAccount extends EventEmitter {
           this.log.warn("Library unavailable; automatic synchronization will retry");
         }
       }
-      if (this.stopped) return;
-
+      if (this.stopped || generation!==this.sessionGeneration) return;
+      if(this.currentGame)this.localGame=this.currentGame(steamId);
       this.updateState({
-        status: this.state.manualPaused || this.steamBlocked ? "paused" : "farming",
+        status: this.state.manualPaused || this.steamBlocked || this.localGame ? "paused" : "farming",
+        isPaused:this.state.manualPaused||this.steamBlocked||!!this.localGame,
         steamAccountName: steamName,
         steamId,
         lastError: null,
@@ -683,14 +930,15 @@ export class SteamAccount extends EventEmitter {
     });
 
     this.client.on("disconnected", (_eresult: number, msg?: string) => {
-      this.webCookies = [];
       if (this.stopped) { this.updateState({ status: "offline", connectedSince: null }); return; }
+      this.invalidateSession();
       this.updateState({ status: "reconnecting", lastError: msg ?? "Disconnected" });
       this.log.warn(msg ? { reason: msg } : {}, "Disconnected");
     });
 
     this.client.on("error", (err: Error & { eresult?: number }) => {
       if (this.stopped) return;
+      this.invalidateSession();
       if (err.eresult === SteamUser.EResult.LoggedInElsewhere) {
         this.updateState({ status: "reconnecting", lastError: "Kicked by other session" });
         this.log.warn(
@@ -713,7 +961,14 @@ export class SteamAccount extends EventEmitter {
         err.eresult === SteamUser.EResult.Expired ||
         err.eresult === SteamUser.EResult.AccessDenied
       ) {
-        clearSavedToken(this.config.name, this.settings.dataDirectory);
+        try {
+          // Only an explicit logout may clear a slot we can no longer read.
+          const path = join(this.settings.dataDirectory, "tokens", `${this.config.name}.txt`);
+          if (readSavedToken(path)) clearSavedToken(this.config.name, this.settings.dataDirectory);
+        } catch {
+          this.updateState({status: "error", lastError: TOKEN_ERROR, authError: TOKEN_ERROR, authPhase: "idle"});
+          return;
+        }
         this.log.warn("Refresh token rejected - will re-authenticate");
       }
 
@@ -722,56 +977,117 @@ export class SteamAccount extends EventEmitter {
       this.scheduleReconnect();
     });
 
-    this.client.on("playingState", (blocked: boolean) => {
-      if (this.stopped) return;
+    this.client.on("playingState", (blocked: boolean, appid?:number) => {
+      if (this.stopped || ['reconnecting','rate_limited','error','skipped'].includes(this.state.status)) return;
       this.steamBlocked = blocked;
-      this.state.isPaused = blocked || this.state.manualPaused;
-      this.updateState({ status: this.state.isPaused ? "paused" : "farming" });
-      this.log.info(blocked ? "Paused - playing on another session" : "Resumed farming");
-      if (!blocked) this.refreshGames();
+      this.otherGame=blocked&&Number.isSafeInteger(appid)?appid!:0;
+      this.syncPause();
     });
 
     this.client.on("refreshToken", (token: string) => {
       if (!token || this.stopped) return;
-      persistToken(join(this.settings.dataDirectory, "tokens", `${this.config.name}.txt`), token, this.state.steamAccountName ?? undefined);
+      try {
+        persistToken(join(this.settings.dataDirectory, "tokens", `${this.config.name}.txt`), token, this.state.steamAccountName ?? undefined);
+      } catch {
+        this.updateState({ lastError: TOKEN_ERROR });
+        return;
+      }
+      if (this.state.lastError === TOKEN_ERROR) this.updateState({ lastError: null });
       this.log.debug("Refresh token renewed");
     });
   }
 
-  private refreshGames(): void {
+  private refreshWaitReasons(): void {
+    if (!this.state.library.length) return;
+    const { status, connectedSince, isPaused, samBusy, mode, eligibleCardQueue, eligiblePriorityCount, queue } = this.state;
+    const selected = this.config.games.includes("ALL") ? null
+      : new Set([...this.config.games, ...this.state.manualGames]);
+    const cardActive = mode === "cards" && eligibleCardQueue.length > 0;
+    const positions = new Map<number, number>();
+    // Skip repeated pins in later groups. Games used to fill the last partial
+    // group retain their earliest position.
+    queue.forEach((group, index) => {
+      const start = index > 0 && !cardActive ? eligiblePriorityCount : 0;
+      for (let i = start; i < group.length; i++) {
+        const id = group[i]!;
+        if (!positions.has(id)) positions.set(id, index + 1);
+      }
+    });
+    const reason = (appid: number, position?: number): LibraryGame["waitReason"] => {
+      if (this.completedGoals.has(appid)) return "goal";
+      if (selected && !selected.has(appid)) return "unselected";
+      if (position === 1) {
+        if (!connectedSince || this.stopped) return "offline";
+        if (isPaused || samBusy || status === "paused") return "paused";
+        return status === "farming" ? "active" : "offline";
+      }
+      if (mode === "fixed") return "unselected";
+      if (cardActive) return "cards";
+      if (position) return "group";
+      return eligiblePriorityCount === MAX_SIMULTANEOUS_GAMES ? "full" : "unselected";
+    };
+    this.state.library = this.state.library.map(game => {
+      const position = positions.get(game.appid);
+      const waitReason = reason(game.appid, position);
+      const waitGroup = waitReason === "group" ? position : undefined;
+      if (game.waitReason === waitReason && game.waitGroup === waitGroup) return game;
+      return { ...game, waitReason, waitGroup };
+    });
+  }
+
+  private refreshGames(advance = false): void {
     const completed=new Set(this.state.library.filter(game=>this.config.hourGoals[String(game.appid)]&&game.playtimeMinutes>=this.config.hourGoals[String(game.appid)]!).map(game=>game.appid));
-    for(const id of completed)if(!this.completedGoals.has(id))this.record('goalReached',String(id));this.completedGoals=completed;
+    for(const id of completed){
+      if(this.completedGoals.has(id))continue;
+      const previous=this.state.events.find(event=>event.detail===String(id)&&['goalReached','goal'].includes(event.kind));
+      if(previous?.kind!=='goalReached')this.record('goalReached',String(id));
+    }
+    this.completedGoals=completed;
     const scope=this.config.games.includes('ALL')?this.allGames:[...new Set([...this.config.games.filter((id):id is number=>typeof id==='number'),...this.config.manualGames.map(game=>game.appid)])];
-    const eligible=scope.filter(id=>!this.config.hourGoals[String(id)]||(this.state.library.find(game=>game.appid===id)?.playtimeMinutes??0)<this.config.hourGoals[String(id)]!);
-    const priorities=this.state.priorityGames.filter(id=>eligible.includes(id));
-    const cards=this.state.cardQueue.filter(game=>eligible.includes(game.appid));
+    const eligible=orderedGames(scope.filter(id=>!completed.has(id)),this.state.gameOrder);
+    const allowed=new Set(eligible);
+    const rotation = gameRotation(eligible, this.state.priorityGames, this.state.balancedRotation, this.rotatingOrder);
+    const priorities=rotation.pins;
+    const cards=this.state.cardQueue.filter(game=>allowed.has(game.appid));
     this.state.eligibleGameCount=eligible.length;this.state.completedGoalIds=[...completed];this.state.eligiblePriorityCount=priorities.length;
+    if(this.state.eligibleCardQueue.length && !cards.length && this.state.cardStatus==='ready' && this.state.library.length)this.record('cardsEmpty');
     this.state.eligibleCardQueue=cards;
     const fixed=this.state.mode==='fixed';
-    const count = fixed?(priorities.length?1:0):batchCount(eligible, priorities);
+    const count = fixed?(priorities.length?1:0):rotation.count;
     const rotationMs = this.state.rotationMinutes * 60_000;
     const cardActive = this.state.mode === "cards" && cards.length > 0;
     const canReport = this.state.status === "farming" && Boolean(this.state.connectedSince) && !this.stopped && !this.state.isPaused && !this.state.samBusy;
-    if(canReport&&!cardActive){this.thawClock();}else this.freezeClock();
+    const rotating = canReport && !cardActive && count > 1;
+    if(rotating){
+      if(!this.batchStartedAt){
+        this.batchStartedAt=Date.now()-(rotationMs-(this.savedRemainingMs??rotationMs));
+        this.savedRemainingMs=null;
+        this.suspendedAt=null;
+      }
+      this.thawClock();
+    }else this.freezeClock();
     if (canReport && this.webCookies.length && Date.now() - this.lastCardAttempt >= 5 * 60_000) void this.checkCards();
-    if (canReport && !cardActive && count > 1 && Date.now() - this.batchStartedAt >= rotationMs) {
-      this.batchIndex++;this.record('group',String(this.batchIndex));
+    if (rotating && Date.now() - this.batchStartedAt >= rotationMs) {
+      advance = true;
+      this.batchIndex++;this.record('group',String(this.batchIndex % count));
       this.batchStartedAt = Date.now();
       this.log.info({ games: this.state.gamesPlaying }, "Switched to next game batch");
-    }
-    if(fixed)this.state.gamesPlaying=[...priorities];
-    else if (eligible.length) this.state.gamesPlaying = gameBatch(eligible, this.batchIndex, priorities);
-    if (this.state.mode === "cards" && cards.length) {
-      this.state.gamesPlaying = [cards[0]!.appid];
     }
     const currentCard=cardActive?cards[0]!.appid:null;
     if(currentCard!==this.currentCardAppid){this.currentCardAppid=currentCard;this.state.cardStartedAt=currentCard?Date.now():null;}
     this.state.batchCount = count;
     this.state.batchIndex = this.state.batchCount ? this.batchIndex % this.state.batchCount : 0;
-    this.state.nextBatchAt = !cardActive && count > 1 ? (this.suspendedAt===null?this.batchStartedAt+rotationMs:Date.now()+Math.max(0,rotationMs-(this.suspendedAt-this.batchStartedAt))) : null;
-    this.state.queue = fixed ? (priorities.length?[[...priorities]]:[]) : cardActive ? cards.map(game=>[game.appid]) : Array.from({length:count},(_,index)=>gameBatch(eligible,this.batchIndex+index,priorities));
+    if (rotating) this.scheduleRotation(this.batchStartedAt+rotationMs);
+    // Balanced rotation is relative to the current cursor. A metadata refresh
+    // or a detour through fixed/cards mode must not consume another group.
+    const first = this.state.balancedRotation ? Number(advance) : this.batchIndex;
+    if (this.state.balancedRotation && !fixed && !cardActive && eligible.length > priorities.length && priorities.length < MAX_SIMULTANEOUS_GAMES) {
+      this.rotatingOrder = rotation.orderFrom(first);
+    }
+    this.state.queue = fixed ? (priorities.length?[[...priorities]]:[]) : cardActive ? cards.map(game=>[game.appid]) : Array.from({length:count},(_,index)=>rotation.group(first+index));
+    this.state.gamesPlaying=(this.state.queue[0]??[]).slice(0, MAX_SIMULTANEOUS_GAMES);
     this.state.nextGames = this.state.queue.length>1 ? this.state.queue[1]! : [];
-    if(!eligible.length&&!fixed)this.state.gamesPlaying=[];
+    this.refreshWaitReasons();
     if (!canReport) return;
     if(this.state.lastReportedAt && Date.now()-this.state.lastReportedAt<30_000 && JSON.stringify(this.lastSentGames)===JSON.stringify(this.state.gamesPlaying))return;
     this.client.gamesPlayed(this.state.gamesPlaying);
@@ -803,15 +1119,24 @@ export class SteamAccount extends EventEmitter {
   private scheduleReconnect(): void {
     if (this.stopped || this.reconnectTimer) return;
     this.backoffMs = Math.min(this.backoffMs * 2, SteamAccount.MAX_BACKOFF_MS);
-    this.log.info({ retryInSec: Math.round(this.backoffMs / 1000) }, "Reconnecting...");
-    this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; void this.logOn(); }, this.backoffMs);
+    const delay=Math.max(this.backoffMs,this.lastLogOnTime+this.settings.minRequestGapMs-Date.now(),this.rateLimitedUntil-Date.now());
+    this.log.info({ retryInSec: Math.ceil(delay / 1000) }, "Reconnecting...");
+    this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; void this.logOn(); }, delay);
   }
 
   private updateState(partial: Partial<AccountState>): void {
     const isStatusUnchanged = partial.status !== undefined && partial.status === this.state.status;
     const isErrorUnchanged = partial.lastError !== undefined && partial.lastError === this.state.lastError;
-    if(partial.status&&partial.status!==this.state.status){this.record('status',partial.status);if(partial.status!=='farming')this.freezeClock();}
+    if(partial.status&&partial.status!==this.state.status){
+      if(["online","farming","paused"].includes(this.state.status)&&["error","reconnecting","offline","rate_limited"].includes(partial.status)&&!this.stopped&&!this.state.samBusy)this.record('disconnected');
+      this.record('status',partial.status);
+      if(partial.status!=='farming'){
+        this.freezeClock();
+        this.state.lastReportedAt=null;
+      }
+    }
     Object.assign(this.state, partial);
+    if (partial.status && partial.status !== "farming") this.refreshWaitReasons();
     if (isStatusUnchanged && isErrorUnchanged) return;
     this.emit("stateChange", this.state);
   }

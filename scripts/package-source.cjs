@@ -6,10 +6,16 @@ const destination=path.resolve(process.argv[2]||path.join(root,'artifacts','stea
 if(destination===root||root.startsWith(destination+path.sep))throw new Error('Choose a new output directory.');
 if(fs.existsSync(destination))throw new Error('Output already exists; use a new directory.');
 const directories=['src','ui','tests','scripts','docs','.github'];
-const files=['package.json','package-lock.json','README.md','README.tr.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','CONTRIBUTING.md','.gitignore','.dockerignore','.editorconfig','.npmrc','.prettierrc','.env.example','config.example.json','Dockerfile','docker-compose.yml','tsconfig.json','vitest.config.ts','start.bat','start-ui.vbs','native/AchievementBridge.cs','native/sam/SAM.API.dll','native/sam/LICENSE.txt'];
+const topLevel=path.relative(root,destination).split(path.sep)[0].toLowerCase();
+if(directories.includes(topLevel))throw new Error('Output cannot be inside a source directory.');
+const files=['package.json','package-lock.json','README.md','README.tr.md','LICENSE','THIRD_PARTY_NOTICES.md','SECURITY.md','CONTRIBUTING.md','.gitignore','.dockerignore','.editorconfig','.npmrc','.prettierrc','.env.example','config.example.json','Dockerfile','docker-compose.yml','tsconfig.json','vitest.config.ts','Start.bat','start-ui.vbs','native/Start.cs','native/AchievementBridge.cs','native/sam/SAM.API.dll','native/sam/LICENSE.txt'];
 const manifest=[];
 function copy(relative){
   const source=path.join(root,relative),target=path.join(destination,relative);
+  const name=path.basename(source).toLowerCase();
+  if(name!=='.env.example'&&(/^(?:\.env(?:\..*)?|config\.json(?:\.tmp)?|data|steamdata|\.runtime|node_modules)$/.test(name)||/\.(?:log|lnk|zip)$/.test(name))){
+    throw new Error('Unexpected local file in source directory: '+relative);
+  }
   if(fs.lstatSync(source).isSymbolicLink())throw new Error('Symlinks are not included: '+relative);
   if(fs.statSync(source).isDirectory()){
     for(const child of fs.readdirSync(source))copy(path.join(relative,child));return;

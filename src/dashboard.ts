@@ -1,10 +1,25 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
+import { createStatusReader } from "./dashboard-status.js";
 import type { AccountManager } from "./manager.js";
 
-export async function startDashboard(manager: Pick<AccountManager, "getStates" | "control" | "addAccount" | "updatePreferences" | "lookupProfile" | "addGame" | "achievements" | "previewAchievements" | "completeAchievements" | "login" | "guard" | "removeAccount" | "setGoal" | "backup" | "previewBackup" | "restoreBackup">, port = 17321, onShutdown?: () => void) {
+export const APP_VERSION: string = JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
+
+export async function startDashboard(manager: Pick<AccountManager, "getStates" | "control" | "addAccount" | "updatePreferences" | "lookupProfile" | "addGame" | "achievements" | "previewAchievements" | "completeAchievements" | "login" | "guard" | "removeAccount" | "setGoal" | "backup" | "previewBackup" | "restoreBackup" | "tokenStorage" | "setTokenProtection" | "applyProfile">, port = 17321, onShutdown?: () => void) {
   let closing=false;
-  const assetPaths=["/app.js", "/style.css", "/refinement.css", "/i18n.js", "/icon.svg", "/logo.png", "/flags/tr.svg", "/flags/en.svg", "/logos/steamidcheck.svg", "/avatar.svg", "/logos/steam.ico", "/logos/vaclist.ico", "/logos/csrep.ico", "/logos/csstats.ico", "/logos/cswatch.png"];
+  const readStatus = createStatusReader();
+  let diskVersion: string | null = APP_VERSION;
+  let nextCheck = 0;
+  function installedVersion() {
+    if (Date.now() < nextCheck) return diskVersion;
+    nextCheck = Date.now() + 5000;
+    try {
+      const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+      diskVersion = typeof version === "string" && /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(version) ? version : null;
+    } catch { diskVersion = null; }
+    return diskVersion;
+  }
+  const assetPaths=["/app.js","/desktop.js","/desktop.css","/de.js","/labels.js", "/style.css", "/refinement.css", "/i18n.js", "/icon.svg", "/logo.png", "/flags/tr.svg", "/flags/en.svg", "/logos/steamidcheck.svg", "/avatar.svg", "/logos/steam.ico", "/logos/vaclist.ico", "/logos/csrep.ico", "/logos/csstats.ico", "/logos/cswatch.png"];
   // Keep HTML, JS and CSS from the same launch, even when files are updated on disk.
   const assets=new Map(['/',...assetPaths].map(path=>[path,readFileSync(new URL('../ui/'+(path==='/'?'index.html':path.slice(1)),import.meta.url))]));
   const server = createServer(async (req, res) => {
@@ -26,13 +41,20 @@ export async function startDashboard(manager: Pick<AccountManager, "getStates" |
       res.writeHead(200, { 'Content-Type': contentType + '; charset=utf-8' });
       res.end(assets.get(req.url!)); return;
     }
-    if (req.method === "GET" && req.url === "/api/status") return json(200, { app: "Steam HourForge X", version: "2.5.0", shuttingDown: closing, serverTime: Date.now(), accounts: manager.getStates() });
+    if (req.method === "GET" && (req.url === "/api/status" || req.url?.startsWith("/api/status?"))) {
+      const params = new URL(req.url, origin).searchParams;
+      return json(200, { app: "Steam HourForge X", version: APP_VERSION, diskVersion: installedVersion(),
+        shuttingDown: closing, serverTime: Date.now(), ...readStatus(manager.getStates(), params) });
+    }
     if(closing&&req.method==='POST'&&req.url!=='/api/shutdown')return json(503,{error:'APP_SHUTTING_DOWN'});
-    if (req.method === "POST" && ["/api/backup", "/api/backup-preview", "/api/backup-restore", "/api/goal", "/api/shutdown", "/api/control", "/api/accounts", "/api/preferences", "/api/profile", "/api/games", "/api/achievements", "/api/achievement-preview", "/api/achievement-complete", "/api/login", "/api/guard", "/api/remove-account"].includes(req.url ?? "")) {
-      if (req.headers.origin !== origin || !req.headers["content-type"]?.startsWith("application/json")) return json(403, { error: "LOCAL_ONLY" });
+    if (req.method === "POST" && ["/api/work-profile", "/api/token-storage", "/api/backup", "/api/backup-preview", "/api/backup-restore", "/api/goal", "/api/shutdown", "/api/control", "/api/accounts", "/api/preferences", "/api/profile", "/api/games", "/api/achievements", "/api/achievement-preview", "/api/achievement-complete", "/api/login", "/api/guard", "/api/remove-account"].includes(req.url ?? "")) {
+      const mediaType = req.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
+      if (req.headers.origin !== origin || mediaType !== "application/json") return json(403, { error: "LOCAL_ONLY" });
       try {
         const chunks: Buffer[] = [];
-        const limit = req.url === '/api/achievement-complete' ? 1024 * 1024 : req.url?.startsWith('/api/backup')?512*1024:8192;
+        // Allow the settings file plus the JSON envelope for a restore request.
+        const importsBackup = req.url === '/api/backup-preview' || req.url === '/api/backup-restore';
+        const limit = req.url === '/api/achievement-complete' || req.url === '/api/preferences' ? 1024 * 1024 : importsBackup ? 8*1024*1024+128 : 8192;
         let bytes = 0;
         for await (const part of req) {
           const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
@@ -40,6 +62,7 @@ export async function startDashboard(manager: Pick<AccountManager, "getStates" |
           if (bytes > limit) return json(413, { error: "REQUEST_TOO_LARGE" });
           chunks.push(chunk);
         }
+        if(closing && req.url !== '/api/shutdown')return json(503,{error:'APP_SHUTTING_DOWN'});
         const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (!data || typeof data !== 'object' || Array.isArray(data)) return json(400, { error: "INVALID_SETTINGS" });
         if(req.url==='/api/backup')return json(200,manager.backup());
@@ -47,7 +70,10 @@ export async function startDashboard(manager: Pick<AccountManager, "getStates" |
         if(req.url==='/api/backup-restore'){await manager.restoreBackup(data.backup,data.confirmed===true);return json(200,{ok:true});}
         if(req.url==='/api/goal'){
           if(typeof data.name!=='string'||!Number.isSafeInteger(data.appid)||data.appid<1||data.appid>2147483647||!(data.minutes===null||(Number.isSafeInteger(data.minutes)&&data.minutes>0&&data.minutes<=60000000)))return json(400,{error:'INVALID_SETTINGS'});
-          manager.setGoal(data.name,data.appid,data.minutes);return json(200,{ok:true});
+          if(data.dailyMinutes!==undefined && (!Number.isSafeInteger(data.dailyMinutes)||data.dailyMinutes<1||data.dailyMinutes>1440))return json(400,{error:'INVALID_SETTINGS'});
+          if(data.dailyMinutes===undefined)manager.setGoal(data.name,data.appid,data.minutes);
+          else manager.setGoal(data.name,data.appid,data.minutes,data.dailyMinutes);
+          return json(200,{ok:true});
         }
         if(req.url==='/api/shutdown'){
           if(data?.confirmed!==true)return json(400,{error:'SHUTDOWN_CONFIRMATION_REQUIRED'});
@@ -64,6 +90,15 @@ export async function startDashboard(manager: Pick<AccountManager, "getStates" |
           return json(201, { ok: true, name: manager.addAccount(data.label) });
         }
         if (typeof data.name !== "string") return json(400, { error: "INVALID_SETTINGS" });
+        if (req.url === '/api/work-profile') {
+          manager.applyProfile(data.name,data.profile);
+          return json(200,{ok:true});
+        }
+        if (req.url === '/api/token-storage') {
+          if (!('enabled' in data)) return json(200, { storage: manager.tokenStorage(data.name) });
+          if (typeof data.enabled !== 'boolean' || data.confirmed !== true) return json(400, {error:'TOKEN_CONFIRM_REQUIRED'});
+          return json(200, {storage: await manager.setTokenProtection(data.name, data.enabled, true)});
+        }
         if(req.url==='/api/remove-account'){if(data.confirmed!==true)return json(400,{error:'REMOVAL_CONFIRMATION_REQUIRED'});await manager.removeAccount(data.name);return json(200,{ok:true});}
         if(req.url==='/api/login'){await manager.login(data.name,data);return json(202,{ok:true});}
         if(req.url==='/api/guard'){await manager.guard(data.name,data.code);return json(200,{ok:true});}
@@ -92,7 +127,7 @@ export async function startDashboard(manager: Pick<AccountManager, "getStates" |
     }
     json(404, { error: "Sayfa bulunamadı." });
   });
-  const bindHost=process.env.DASHBOARD_HOST==='0.0.0.0'?'0.0.0.0':'127.0.0.1';
+  const bindHost=process.env.HOURFORGE_DESKTOP!=='1' && process.env.DASHBOARD_HOST==='0.0.0.0'?'0.0.0.0':'127.0.0.1';
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, bindHost, resolve); });
   return server;
 }

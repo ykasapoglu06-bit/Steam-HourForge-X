@@ -1,19 +1,23 @@
-<p align="center"><img src="ui/logo.png" alt="Steam HourForge X" width="180"></p>
+<img align="right" src="ui/logo.png" alt="" width="76">
 
-# Steam HourForge X
+# Steam HourForge X 3.2 — Desktop Edition
 
-**Steam saatlerini, kart sırasını ve birden fazla hesabı yerel bir panelden yönet.**
+**Steam oyunlarına saat hedefi koy, kalan kart haklarını takip et ve hesaplarını bilgisayarından yönet.**
 
 Türkçe · [English](README.md)
 
 [![Build and test](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml/badge.svg)](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/ykasapoglu06-bit/Steam-HourForge-X)](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest)
 [![MIT license](https://img.shields.io/badge/license-MIT-58d5ff)](LICENSE)
-[![Interface EN / TR](https://img.shields.io/badge/interface-English%20%2F%20T%C3%BCrk%C3%A7e-007bff)](README.tr.md)
+[![Interface EN / TR / DE](https://img.shields.io/badge/interface-English%20%2F%20T%C3%BCrk%C3%A7e%20%2F%20Deutsch-007bff)](README.tr.md)
 
-[Son kaynak sürümü indir](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest) · [Hata bildir](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/issues/new/choose) · [Özellik öner](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/issues/new/choose)
+**[Windows sürümünü indir](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest)** · [Windows kurulumu](#windowsta-başla) · [Hata bildir](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/issues/new?template=bug_report.yml) · [Özellik öner](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/issues/new?template=feature_request.yml)
 
-Öncelikli oyunlarını seç, Steam'e bildirilen oyunları gör ve sıradaki grubu takip et. Önce kart moduyla kart hakkı kalan oyunları çalıştır; haklar bitince saat önceliklerine dön. Arayüz Türkçe ve İngilizce kullanılabilir.
+![Steam HourForge X masaüstü paneli, örnek hesaplar](docs/desktop-dashboard.png)
+
+Portal 2’yi 2 saat 30 dakika oynadıysan 4 saatlik hedefe 90 dakika kalır. Steam toplam süreyi 4 saat olarak bildirdiğinde HourForge oyunu sıradan çıkarır.
+
+**Kurulumsuz dene.** [Güncel kaynak ZIP’ini](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/archive/refs/heads/main.zip) çıkar ve `docs/demo.html` dosyasını tarayıcıda aç. Örnek süreyi ilerleterek Steam’e giriş yapmadan hedeflerin nasıl çalıştığını görebilirsin. Windows paketinde Node.js hazır gelir.
 
 ## Neler yapabilirsin?
 
@@ -29,21 +33,54 @@ Türkçe · [English](README.md)
 | Profil kısayolları | Steam fotoğrafı, SteamID64, Steam2 ID ve özel profil yolunu gör; Steam ve beş hesap hizmetini aç. |
 | Yerel tercihler | Hesap etiketi, öncelikler, grup süresi ve dil seçimi hatırlanır. |
 
-## Sıkı masaüstü ve mobil arayüz
+## Masaüstünde 3.2
 
-Altı sekmede ortak ve daha sıkı boşluk ölçüleri kullanılır. Dar ekranda gezinme altta, hesap seçimi içeriğin üstünde kalır; kartlar, formlar ve pencereler tek sütuna uyarlanır. Arayüz mobil tarayıcıları destekler; uygulama yerel kontrol paneli olarak kalır. Bu düzen değişikliği herkese açık site veya uzaktan telefon erişimi kurmaz.
+**Büyük kütüphaneler.** Kütüphanede ve profil sonuçlarında sayfa başına 60 oyun, tam sıralamada 40 grup gösterilir. Aralık menüsüyle doğrudan bir sayfaya geçebilirsin. Arama tüm sayfaları tarar. Bir sıra sonucuna tıklayınca eşleşen ilk grup açılır.
+
+**Neden 32 oyun?** [ArchiSteamFarm kaynak kodu](https://github.com/JustArchiNET/ArchiSteamFarm/blob/6706b43dd2315a80d2bd03169a75400803c8443f/ArchiSteamFarm/Steam/Integration/ArchiHandler.cs#L53-L56) bu sayıyı Steam ağına bağlıyor. Kaynak bağımsız bir projedir. Valve’ın herkese açık belgelerinde bu sayıyı doğrulayamadık. Uygulamadaki **Hakkında** bölümünden teknik kaynağa ve Steam kurallarına ulaşabilirsin.
+
+[4.969 grupluk örnek](docs/desktop-large-queue.png) · [Performans ölçümleri](docs/RELEASE_CHECKS.md)
+
+**Steam hesabı için risk.** [Steam Abonelik Sözleşmesi’nin 4. bölümü](https://store.steampowered.com/subscriber_agreement/?l=turkish#4) oyun süresini yapay olarak artıran otomasyonu yasaklar. Valve hesabını kısıtlayabilir veya kapatabilir. Grup sınırı bu riski ortadan kaldırmaz.
+
+- **Kütüphane → Listem** bölümüne her hesap için 5.000 oyun kaydedebilirsin. Oyun kimlikleri bu cihazdaki tarayıcı profilinde tutulur. Liste yıldızlarını veya oyun bildirimlerini değiştirmez. Ayar yedeğine dahil edilmez.
+- **Tam sıralama** bölümünden oyunun adını ya da AppID değerini ara. Sonuca tıkladığında oyunun ilk bulunduğu grup açılır. Doluluk çubuğu yıldızlı, diğer ve boş yerleri gösterir. Kütüphanede **Bekleyenler** filtresini kullanabilirsin.
+- Her grup en fazla 32 oyundan oluşur. 32 oyunu yıldızlarsan diğerlerine yer kalmaz. Ayarlardaki sayısal `games` listesi 5.000 kimliğe kadar desteklenir. Mevcut `ALL` seçeneğinde böyle bir liste sınırı yoktur.
+- [Görünüm önizlemesi](docs/desktop-themes.png) · [Sıralama önizlemesi](docs/desktop-queue.png)
+
+- Sağ üstten **Mini panel** açıldığında pencere üstte kalır. Hesap seçebilir, sırayı duraklatabilir ve en yakın hedefi izleyebilirsin. Pencerenin çarpısı uygulamayı sistem tepsisine indirir. Tamamen kapatmak için **Programı kapat** veya tepside **Çıkış** seç.
+- Paletten sistem, koyu, açık, OLED, orman, menekşe, yüksek kontrast veya özel görünümü seç. Kompakt görünümü ve hareketi azaltmayı buradan açabilirsin. Türkçe, İngilizce ve Almanca desteklenir. Uygulama Windows’un hareket azaltma tercihini izler.
+- **Kütüphane** içinde oyunları sürükle veya oklarla taşı. Yıldızlılar kendi içinde sıralanır. Kart sırası ayrı çalışır. Kapaklar Steam’den yüklenir. Büyük kütüphanelerde aralık seçerek diğer sayfalara geçebilirsin.
+- **Çalışma profilleri** ile tek tıkla mod değiştir. **Profili kaydet** mevcut mod, grup süresi, dengeli sıra, oyun sırası ve yıldızlıları bu hesap için kaydeder. Aynı hesapta tekrar kaydetmek önceki profili değiştirir.
+- **Analiz ve hedefler** toplam süreyi, oynanan oyun sayısını, en çok oynananları ve kontrol edilen oyunların başarım oranını gösterir. Oyun kartından toplam hedefi ve günlük dakikayı gir. İstersen bitiş tarihi seçerek günlük süreyi hesaplat. Tahmin bugünü ilk gün sayar. Steam güncellemeleri, duraklatmalar ve grup değişimleri bitişi etkileyebilir.
+- Zilden hedef, bağlantı ve kart sırası bildirimlerini inceleyebilir, masaüstü uyarılarını kapatabilirsin. Merkez, tüm hesapların son 100 olayı arasındaki bildirimleri gösterir.
+- Steam masaüstü istemcisi oyun çalıştırınca uygulama eşleşen hesabı duraklatır. Steam’in oturum sinyalini ve Windows’taki etkin Steam hesabı ile oyun numarasını kullanır. İki sinyal de temizlenince devam eder. Elle verilen duraklatma korunur. Steam dışında başlatılan tüm programları algılamaz.
+
+[Analiz ekranı](docs/desktop-insights.png) · [Mini panel](docs/desktop-mini.png) · Görsellerde örnek hesaplar kullanıldı.
+
+Windows x64 sürümü için [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) gereklidir. Windows 10 ve 11 bilgisayarlarının çoğunda bulunur. Yerel panel yalnızca bu bilgisayarda çalışır. Profil ve yardım bağlantılarını seçersen varsayılan tarayıcı açılabilir.
+
+## Açılışta bağlantı noktası uyarısı
+
+HourForge zaten çalışıyorsa eski panelden **Programı kapat** seçeneğini kullan. Başka bir program 17321 numaralı portu kullanıyorsa Windows izin verdiğinde uyarıda programın adı ve işlem numarası (PID) görünür. Programı tanıyorsan çalışmanı kaydedip kapat ve **Yeniden Dene** seçeneğini kullan. Emin değilsen **İptal** ile çık. Başlatıcı başka uygulamaları kapatmaz.
 
 ## Windows'ta başla
 
-İndirilen sürüm bir **kaynak paketidir**; bağımsız kurulum programı veya paketlenmiş Node.js içermez.
+Windows x64 için **win-x64.zip** ile biten dosyayı seç. Node.js ve derlenmiş uygulama bu paketin içinde.
 
-1. **Node.js 22.13 veya daha yeni** bir sürümü kur ve [Releases](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest) sayfasından ZIP dosyasını indir.
-2. Yazma iznin olan bir klasöre çıkar. `start.bat` dosyasını aç.
-3. Başlatıcı gerektiğinde bağımlılıkları kurar, uygulamayı derler; klasörde ve masaüstünde logolu kısayollar oluşturur.
-4. **http://127.0.0.1:17321** adresini aç, gerekiyorsa hesap ekle ve giriş yap.
+1. [Releases](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest) sayfasından Windows x64 ZIP dosyasını ve SHA-256 özetini indir.
+2. ZIP dosyasının tamamını yazma iznin olan bir klasöre çıkar. `.runtime` klasörünü uygulamanın yanında tut.
+3. Logolu **Start.exe** dosyasını aç. Başlatıcı imzasızdır. İlk çalıştırmada paket indirmez.
+4. Açılan masaüstü penceresinde gerekiyorsa bir hesap ekle ve Steam’e giriş yap.
 5. **Kütüphane** bölümünde öncelikli oyunlarına yıldız ver. Canlı durum sayfasında **Önce saat** veya **Önce kart** seç.
 
-Windows derlemesinde x86 başarım köprüsü için .NET Framework C# derleyicisi de gerekir. Sonraki açılışlarda logolu kısayolu kullanabilirsin. Tarayıcıyı kapatmak arka plan işlemini durdurmaz. Güncel arka uç kodunu kullanmak için uygulamanın arka plan işlemini de yeniden başlatmalısın.
+**Kaynak ZIP’i** — `Start.bat` dosyasını çalıştır. Node.js 22.22.2+ (22.x), 24.15+ (24.x) veya 26+ ve npm gerekir. Eksikse başlatıcı Windows x64’te nodejs.org üzerinden Node.js 26.15.1 indirmeyi önerir. SHA-256 doğrulamasından sonra yalnızca uygulama klasörüne kurar. Derleme için internet ve .NET Framework C# derleyicisi gerekir.
+
+**Güncelleme** — Hakkında bölümünde çalışan sürüm ve diskteki sürüm görünür. Start’ı yeniden açmadan önce panelden programı kapat. Pencerenin çarpısı programı sistem tepsisine indirir. Ayrı klasöre çıkardığın kopya kendi hesap kayıtlarıyla başlar.
+
+### Dengeli sırayı dene
+
+Her hesap için **Ayarlar → Dengeli sıra** seçeneğini açabilirsin. Yıldızlı oyunlar yerlerini korur. 35 uygun oyun ve sıfır yıldızla ilk üç grup 1, 33 ve 30 numaralı oyunla başlar. Seçimi açana kadar eski sıra korunur. Kütüphane kartlarında oyunun neden beklediğini görebilirsin. Dakika farkı en fazla 15 dakika arayla yapılan iki geçerli Steam okumasına dayanır. Ölçüm eksik veya eskiyse bekleme mesajı gösterilir.
 
 ### Git deposundan başlat
 
@@ -56,6 +93,8 @@ npm run build
 npm start
 ```
 
+`npm start` yerel web panelini çalıştırır. Windows masaüstü için derlemeden sonra `Start.exe` aç. İlk derleme, WebView2 SDK paketini NuGet’ten indirir ve SHA-256 ile doğrular.
+
 İlk açılışta kişisel `.env` veya `config.json` gerekmez. Elle yapılandırma için `config.example.json` dosyasını örnek alabilirsin.
 
 ## Yalnızca seçtiğin oyunları açık tut
@@ -64,7 +103,7 @@ npm start
 
 ## Programı tamamen kapat
 
-**Hepsini sürdür** yanındaki kırmızı güç simgeli **Programı kapat** düğmesini kullan. Tüm hesap işlemleri durur, yerel sunucu ve arka plandaki uygulama kapanır; hesaplar, kayıtlı girişler ve tercihler korunur. Arka plan uygulaması durunca sayfa kendi sekmesini kapatmayı dener. Tarayıcı izin vermezse kapandı ekranı kalır; sekmeyi kendin kapatabilirsin. Tekrar kullanmak için uygulama kısayolunu aç. Yerel başarım işlemi sürerken kapatma geçici olarak kullanılamaz.
+**Programı kapat** tüm yerel oturumları sonlandırır. Hesaplar, kayıtlı girişler ve tercihler korunur. Başarım işleminin bitmesini bekle. Tekrar açmak için **Start.exe** kullan.
 
 ## Giriş ve kayıtlı hesaplar
 
@@ -90,6 +129,8 @@ Son hesabı da kaldırıp daha sonra yeni bir hesap ekleyebilirsin. Yerel başar
 Bildirim durumu, uygulamanın Steam'e oynama durumunu gönderdiğini gösterir; kazanılan saatleri bağımsız olarak doğrulamaz. Kayıtlı oynama süresini güncellemek için kütüphaneyi yenile. App ID eklemek Steam'deki oyun adını kontrol eder; sahiplik veya saat kazanımı sağlamaz.
 
 ## Kaldığı yerden devam, sağlık ve ayar yedekleri
+
+**Kütüphane → Saat hedefleri** hedef koyduğun oyunların ilerlemesini ve kalan süreyi gösterir. **Tamamlananlar** filtresi yalnızca Steam'in bildirdiği süre hedefe ulaştığında oyunu listeler.
 
 Elle duraklatma tercihi ve aktif grup ilerlemesi yerel olarak saklanır. Duraklatma, bağlantı kopması ve kart çalışması boyunca grup saati bekler. Düzgün kapanışta o anki durum kaydedilir; ani çıkışta son kayıttan itibaren en fazla 30 saniye kaybolabilir. Uygulama kapalıyken geçen süre rotasyona sayılmaz. Yalnızca etiket değiştirmek sırayı sıfırlamaz.
 
@@ -117,13 +158,15 @@ Hesap kartında giriş yapılan profil ve kullanılabilir kimlik bilgileri göst
 
 | Platform | Panel, saat ve kart | Yerel başarım düzenleyicisi |
 | --- | --- | --- |
-| Windows | Desteklenir; Node.js 22.13+ | Masaüstü Steam ve .NET Framework C# derleyicisi gerekir. |
-| Linux | Desteklenir; Node.js 22.13+ | Yalnızca Windows; herkese açık ilerleme okuması kullanılabilir olabilir. |
+| Windows | Desteklenir; Node.js 22.22.2+ / 24.15+ / 26+ | Masaüstü Steam ve .NET Framework C# derleyicisi gerekir. |
+| Linux | Desteklenir; Node.js 22.22.2+ / 24.15+ / 26+ | Yalnızca Windows; herkese açık ilerleme okuması kullanılabilir olabilir. |
 | Docker / Linux | Compose örneği bulunur; canlı Docker doğrulaması kaydedilmedi. | Kullanılamaz. |
 
 `docker compose up --build`, paneli ana makinenin yerel arayüzünde açar. Örnek `data/` klasörünü saklar; kapsayıcı yeniden oluşturulunca hesap kayıtları ve tercihlerin de kalsın istiyorsan `config.json` dosyasını ayrıca kalıcılaştır. Paneli bilgisayarına özel tut.
 
 ## Yerel veriler ve gizlilik
+
+**Hesaplar → Kayıtlı oturum → Oturumu koru** ile seçtiğin hesabın mevcut ve sonraki oturum anahtarlarını Windows profiline bağlayabilirsin. Uygulama onayından sonra DPAPI ile korunan kaydı doğrular ve önceki dosyanın yerine koyar. Açmak için aynı Windows profili gerekir. **Korumayı kaldır** işlemi ayrı bir onayla düz metne geri döner. Ayar yedekleri oturum anahtarı içermez. Elle kaydedilen şifreler, Steam önbellekleri ve eski yedekler bu korumaya dahil değildir.
 
 | Konum | İçerik |
 | --- | --- |
@@ -140,7 +183,7 @@ Uygulamada analitik yoktur. Steam bağlantıları, görsel istekleri ve harici p
 
 | Belirti | Kontrol et |
 | --- | --- |
-| `npm` veya Node.js bulunamıyor | Node.js 22.13+ kur; terminali veya başlatıcıyı yeniden aç. |
+| `npm` veya Node.js bulunamıyor | Windows x64 paketini ve `Start.exe` dosyasını kullan. Kaynak paketi için `Start.bat` dosyasını açıp yerel kurulumu onayla veya npm içeren Node.js kur. |
 | Yerel derleme başarısız | Windows .NET Framework derleyicisi gereksinimini ve derleme çıktısını kontrol et. |
 | Giriş kod istiyor | Steam'in istediği doğrulamayı tamamla; herkese açık profil adı giriş adın değildir. |
 | Kütüphane veya ilerleme okunamıyor | Profil gizliliği, oyun sahipliği ve Steam bağlantısını kontrol et; kütüphane taramasını yeniden dene. |
@@ -150,7 +193,7 @@ Uygulamada analitik yoktur. Steam bağlantıları, görsel istekleri ve harici p
 
 ## Geliştirme ve katkı
 
-Arka uç TypeScript, arayüz sade JavaScript/CSS kullanır. Windows ve Linux derlemeleri [GitHub Actions](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml) üzerinde çalışır. v2.5.0 kontrollerinde **137 test** geçti; masaüstü ve mobil tarayıcı düzeni kontrolleri v2.4.10 için kaydedildi; kapsam ve sınırlamalar [sürüm kontrollerinde](docs/RELEASE_CHECKS.md) yer alır.
+Arka uç TypeScript, arayüz sade JavaScript/CSS kullanır. Windows ve Linux derlemeleri [GitHub Actions](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml) üzerinde çalışır. Testlerin kapsamını ve sınırlamalarını [sürüm kontrollerinde](docs/RELEASE_CHECKS.md) bulabilirsin.
 
 Hata ve özellik önerilerini **Türkçe veya İngilizce** yazabilirsin. Uygulama sürümünü, işletim sistemini ve tekrar etme adımlarını ekle. Şifre, giriş anahtarı, çerez, aktif QR kodu veya kişisel yapılandırmanı ekleme. [CONTRIBUTING.md](CONTRIBUTING.md) ve [son değişikliklere](docs/CHANGELOG.md) bakabilirsin.
 
@@ -166,6 +209,6 @@ Paket SHA-256 kaynak manifesti içerir; yerel yapılandırmayı, oturumları, g�
 
 **Joseph-06** · [GitHub](https://github.com/ykasapoglu06-bit) · [Steam: yuu55uuf](https://steamcommunity.com/id/yuu55uuf/)
 
-MIT lisanslıdır; Alden (realalden27) tarafından yazılan temel kodun atıfları korunur. SAM.API, Rick (gibbed) tarafından geliştirilmiştir ve kendi lisansını korur. Steam, oyun görselleri ve hizmet logoları ilgili sahiplerine aittir. Steam HourForge X, Valve ve Steam'den bağımsızdır. [LICENSE](LICENSE) ve [üçüncü taraf bildirimlerini](THIRD_PARTY_NOTICES.md) okuyabilirsin.
+Joseph-06 tarafından yapılan özgün katkılar [MIT lisansı](LICENSE) kapsamındadır. Dağıtılan kopyalara [üçüncü taraf bildirimlerini](THIRD_PARTY_NOTICES.md) de ekle. SAM.API, Rick (gibbed) tarafından geliştirilmiştir ve kendi lisansını korur. Steam, oyun görselleri ve hizmet logoları ilgili sahiplerine aittir. Steam HourForge X, Valve ve Steam'den bağımsızdır.
 
 Proje işine yaradıysa GitHub yıldızı vererek daha sonra kolayca bulabilirsin. Tekrar edilebilen hata bildirimleri ve belge düzeltmeleri de katkıdır.

@@ -1,28 +1,45 @@
 import { readFileSync, existsSync } from "fs";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import dotenv from "dotenv";
 import { log } from "./logger.js";
+import { MAX_SIMULTANEOUS_GAMES } from "./all-games.js";
 
-const MAX_SIMULTANEOUS_GAMES = 32;
+const MAX_SAVED_GAME_IDS = 5000;
 
+const GameOrder=z.array(z.number().int().positive().max(2147483647)).max(50000);
+const Profile=z.object({
+  priorityGames:GameOrder.max(MAX_SIMULTANEOUS_GAMES), gameOrder:GameOrder, rotationMinutes:z.number().int().min(5).max(240),
+  farmingMode:z.enum(['hours','cards','fixed']), balancedRotation:z.boolean()
+}).strict();
 export const AccountSchema = z.object({
-  name: z.string().min(1),
+  // This local ID is also used as a token filename and Steam cache folder.
+  name: z.string().min(1).regex(/^[^<>:"/\\|?*\x00-\x1f]+$/)
+    .regex(/^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)).*[^. ]$/i),
   label: z.string().trim().min(1).max(48).optional(),
   accountName: z.string().min(1).optional(),
+  useEnvCredentials: z.boolean().optional(),
   password: z.string().min(1).optional(),
   sharedSecret: z.string().optional(),
   games: z
     .array(z.union([z.number().int().positive(), z.string().min(1)]))
     .min(1, "At least one game is required")
-    .max(MAX_SIMULTANEOUS_GAMES, `Steam allows max ${MAX_SIMULTANEOUS_GAMES} simultaneous games`),
+    .max(MAX_SAVED_GAME_IDS)
+    .refine(games => games.length <= MAX_SIMULTANEOUS_GAMES ||
+      games.every(id => typeof id === "number" && id <= 2147483647),
+      "Large game lists require numeric Steam AppIDs"),
   persona: z.number().int().min(0).max(7).default(1),
   enabled: z.boolean().default(true),
   loginMethod: z.enum(["credentials", "qr"]).default("credentials"),
   manualPaused: z.boolean().default(false),
   hourGoals: z.record(z.string().regex(/^[1-9]\d{0,9}$/),z.number().int().min(1).max(60000000)).default({}),
   farmingMode: z.enum(["hours", "cards", "fixed"]).default("hours"),
-  priorityGames: z.array(z.number().int().positive()).max(32).default([]),
+  priorityGames: z.array(z.number().int().positive()).max(MAX_SIMULTANEOUS_GAMES).default([]),
   rotationMinutes: z.number().int().min(5).max(240).default(30),
+  balancedRotation: z.boolean().default(false),
+  gameOrder: GameOrder.default([]),
+  customProfile: Profile.optional(),
+  goalPace:z.record(z.string().regex(/^[1-9]\d{0,9}$/),z.number().int().min(1).max(1440)).default({}),
   manualGames: z.array(z.object({ appid: z.number().int().positive().max(2147483647), name: z.string().min(1).max(200) })).max(500).default([]),
 });
 
@@ -42,14 +59,15 @@ export const ConfigSchema = z.object({
   const steamAccountNames = new Set<string>();
 
   config.accounts.forEach((account, index) => {
-    if (accountNames.has(account.name)) {
+    const localKey=account.name.toLowerCase();
+    if (accountNames.has(localKey)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["accounts", index, "name"],
         message: "Account names must be unique",
       });
     }
-    accountNames.add(account.name);
+    accountNames.add(localKey);
 
     if (account.accountName) {
       const normalized = account.accountName.toLowerCase();
@@ -68,22 +86,36 @@ export const ConfigSchema = z.object({
 export type AccountConfig = z.infer<typeof AccountSchema>;
 export type AppConfig = z.infer<typeof ConfigSchema>;
 
+export function environmentId(accountName: string): string {
+  const key=accountName.trim().toLowerCase();
+  return 'env-'+createHash('sha256').update(key).digest('hex').slice(0,32);
+}
+
 export const AccountPreferencesSchema = z.object({
   label: z.string().trim().min(1).max(48),
-  priorityGames: z.array(z.number().int().positive()).max(32),
+  priorityGames: z.array(z.number().int().positive()).max(MAX_SIMULTANEOUS_GAMES),
   rotationMinutes: z.number().int().min(5).max(240),
+  balancedRotation: z.boolean().optional(),
+  gameOrder: GameOrder.optional(),
 }).strict();
+export type AccountPreferences = z.infer<typeof AccountPreferencesSchema>;
 
 export function loadConfig(): AppConfig {
   dotenv.config();
+  const { ACCOUNT_NAME, PASSWORD, GAMES, SHARED_SECRET, PERSONA } = process.env;
 
   if (existsSync("config.json")) {
     log.debug("Loading config from config.json");
     const raw = JSON.parse(readFileSync("config.json", "utf-8"));
-    return ConfigSchema.parse(raw);
+    const config = ConfigSchema.parse(raw);
+    for (const account of config.accounts) {
+      if (!account.useEnvCredentials) continue;
+      const matches = ACCOUNT_NAME && account.accountName === ACCOUNT_NAME;
+      account.password = matches && PASSWORD || undefined;
+      account.sharedSecret = matches && SHARED_SECRET || undefined;
+    }
+    return config;
   }
-
-  const { ACCOUNT_NAME, PASSWORD, GAMES, SHARED_SECRET, PERSONA } = process.env;
 
   if (!GAMES) {
     if(ACCOUNT_NAME||PASSWORD)throw new Error("GAMES is required when using environment credentials.");
@@ -114,7 +146,9 @@ export function loadConfig(): AppConfig {
   return ConfigSchema.parse({
     accounts: [
       {
-        name: ACCOUNT_NAME,
+        name: environmentId(ACCOUNT_NAME),
+        label: "Main",
+        useEnvCredentials: true,
         accountName: ACCOUNT_NAME,
         password: PASSWORD,
         sharedSecret: SHARED_SECRET || undefined,
@@ -132,8 +166,7 @@ function parseGamesList(raw: string): (number | string)[] {
     .map((entry) => {
       const trimmed = entry.trim();
       if (!trimmed) return null;
-      const asNumber = parseInt(trimmed, 10);
-      return Number.isNaN(asNumber) ? trimmed : asNumber;
+      return /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
     })
     .filter((g): g is number | string => g !== null);
 }

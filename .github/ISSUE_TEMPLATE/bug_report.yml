@@ -12,14 +12,14 @@ body:
     id: version
     attributes:
       label: App version / Uygulama sürümü
-      placeholder: v2.4.4
+      placeholder: v3.2.0
     validations:
       required: true
   - type: input
     id: environment
     attributes:
       label: Operating system and Node.js version / İşletim sistemi ve Node.js sürümü
-      placeholder: Windows 11, Node.js 22.13+
+      placeholder: Windows 11 x64, portable / Node.js 26.15.1
     validations:
       required: true
   - type: textarea

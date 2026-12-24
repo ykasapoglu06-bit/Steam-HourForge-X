@@ -1,19 +1,23 @@
-<p align="center"><img src="ui/logo.png" alt="Steam HourForge X" width="180"></p>
+<img align="right" src="ui/logo.png" alt="" width="76">
 
-# Steam HourForge X
+# Steam HourForge X 3.2 — Desktop Edition
 
-**Manage Steam playtime, card-drop queues and multiple accounts from a local dashboard.**
+**Set Steam playtime goals, track eligible card drops and manage multiple accounts on your PC.**
 
 English · [Türkçe](README.tr.md)
 
 [![Build and test](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml/badge.svg)](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/ykasapoglu06-bit/Steam-HourForge-X)](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest)
 [![MIT license](https://img.shields.io/badge/license-MIT-58d5ff)](LICENSE)
-[![Interface EN / TR](https://img.shields.io/badge/interface-English%20%2F%20T%C3%BCrk%C3%A7e-007bff)](README.tr.md)
+[![Interface EN / TR / DE](https://img.shields.io/badge/interface-English%20%2F%20T%C3%BCrk%C3%A7e%20%2F%20Deutsch-007bff)](README.tr.md)
 
-[Download the latest source release](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest) · [Report a bug](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/issues/new/choose) · [Request a feature](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/issues/new/choose)
+**[Download for Windows](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest)** · [Windows setup](#get-started-on-windows) · [Local data](#local-data-and-privacy) · [Report a bug](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/issues/new?template=bug_report.yml)
 
-Choose the games you want to prioritize, see what is being reported to Steam and follow the next group in the queue. Use the cards-first mode to run games with remaining eligible drops before returning to your playtime priorities. The interface supports English and Turkish.
+![Steam HourForge X desktop dashboard with sample accounts](docs/desktop-dashboard.png)
+
+Already played Portal 2 for 2 h 30 min? Set a 4 h goal. Once Steam reports the remaining 90 minutes, HourForge removes it from the queue.
+
+**Try it offline.** Extract the [current source ZIP](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/archive/refs/heads/main.zip) and open `docs/demo.html` in a browser. Move the time slider to try the example without installing anything or signing in. The Windows package includes Node.js.
 
 ## What you can do
 
@@ -29,21 +33,54 @@ Choose the games you want to prioritize, see what is being reported to Steam and
 | Profile shortcuts | Show Steam avatars, SteamID64, Steam2 ID and vanity paths; open Steam and five account-service sites. |
 | Local preferences | Remember account labels, priorities, rotation periods and language selection. |
 
-## Compact desktop and mobile interface
+## Desktop Edition 3.2
 
-All six views share a compact spacing system. On narrow screens, navigation stays at the bottom, account selection stays above the content, and cards, forms and dialogs adapt to a single column. The interface supports mobile browsers; the application remains a localhost dashboard. A public website or remote phone access is not configured by these layout changes.
+**Large libraries.** Browse 60 games per page in library and profile results, or 40 groups per queue page. Select a range to jump directly to a page. Search covers all pages. Select a queue result to open the first matching group.
+
+**Why 32 games?** [ArchiSteamFarm source code](https://github.com/JustArchiNET/ArchiSteamFarm/blob/6706b43dd2315a80d2bd03169a75400803c8443f/ArchiSteamFarm/Steam/Integration/ArchiHandler.cs#L53-L56) attributes this number to the Steam network. ASF is an independent project. We could not confirm this number in public Valve documentation. The **About** panel links to the technical source and Steam rules.
+
+[4,969-group sample](docs/desktop-large-queue.png) · [Performance measurements](docs/RELEASE_CHECKS.md)
+
+**Steam account risk.** [Section 4 of the Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/?l=english#4) prohibits automation that fakes playtime. Valve may restrict or terminate accounts. The group cap provides no protection against enforcement.
+
+- Use **My list** in Library to bookmark up to 5,000 games per account. It stores AppIDs locally in this browser profile, separately from priority stars, game reporting and settings backups.
+- Search the queue by game title or AppID to jump to its first group. The occupancy bar shows starred, regular and empty slots. Filter waiting titles in Library.
+- HourForge limits each group to 32 games. When all 32 slots are starred, no other games fit. An explicit numeric `games` list accepts up to 5,000 IDs. The existing `ALL` option has no such list limit.
+- [Appearance preview](docs/desktop-themes.png) · [Queue preview](docs/desktop-queue.png)
+
+- Open the always-on-top **Mini panel** to switch accounts, pause the queue or check the nearest goal. Closing the window sends the app to the system tray. Use **Quit app** or **Exit** in the tray to stop it.
+- Choose system, dark, light, OLED, forest, violet, high contrast or custom colors. Change density and motion independently. The interface supports English, Turkish, German and reduced motion.
+- Drag library covers or use the arrows to change the order within pinned and regular games. Card priority is separate. Covers load from Steam. Large libraries render 60 games at a time.
+- Choose a one-click work profile or save your current mode, duration, balanced rotation, order and pins. Each account has one custom slot. Saving again replaces that slot.
+- **Insights & goals** shows total hours, played titles, most played games and achievement progress for checked titles. Enter a total and a daily budget or pick a date to calculate the required minutes. Estimates start today. Pauses, group rotation and delayed Steam updates can affect the finish date.
+- The bell shows goal completions, disconnections and finished card queues from the 100 most recent account events. Desktop alerts are optional.
+- When a Steam game runs, the matching account pauses. The app uses Steam session events and the Windows Steam client’s active account and running App ID. It resumes after both signals clear and respects manual pauses. Detection covers Steam sessions only.
+
+[Library insights](docs/desktop-insights.png) · [Mini panel](docs/desktop-mini.png) · Screenshots use sample accounts.
+
+The Windows x64 build requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), included on most Windows 10 and 11 systems. The embedded dashboard runs on loopback. External links open in the default browser when selected.
+
+## Startup warnings
+
+If an older HourForge panel is still running, choose **Quit app** there. For another program using port 17321, Windows may provide the name and process ID (PID). If you recognize it, save your work, close it and select **Retry**. If unsure, select **Cancel**. HourForge leaves other applications running.
 
 ## Get started on Windows
 
-The release download is a **source package**, not a standalone installer or bundled Node.js runtime.
+For Windows x64, choose the **win-x64.zip** asset. It includes Node.js and the compiled app.
 
-1. Install **Node.js 22.13 or newer** and download the ZIP asset from [Releases](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest).
-2. Extract it to a folder you can write to. Open `start.bat`.
-3. The launcher installs dependencies when needed, builds the app and creates branded shortcuts in the folder and on your desktop.
-4. Open **http://127.0.0.1:17321**, add an account if needed and sign in.
+1. Download the Windows x64 ZIP and its SHA-256 checksum from [Releases](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest).
+2. Extract the entire archive to a writable folder. Keep the `.runtime` directory with the app.
+3. Open **Start.exe**. The launcher is unsigned. The first run needs no package downloads.
+4. In the desktop window, add an account if needed and sign in.
 5. In **Library**, star your priority games. Choose **Hours first** or **Cards first** on the activity page.
 
-Windows builds also need the .NET Framework C# compiler for the x86 achievement bridge. Later launches can use the branded shortcut. Closing the browser page leaves the background process running. To use updated backend code, restart the application's background process as well as the page.
+**Source ZIP** — Open `Start.bat`. Use Node.js 22.22.2+ (22.x), 24.15+ (24.x) or 26+ with npm. If missing, the launcher offers to download a SHA-256 checked Node.js 26.15.1 build from nodejs.org into the app folder on Windows x64. It needs internet access and the .NET Framework C# compiler.
+
+**Updating** — Check the running and installed versions under About. Quit from the dashboard before reopening Start. Closing the window keeps the app running in the tray. A separate folder starts with separate accounts.
+
+### Try balanced rotation
+
+Turn on **Settings → Balanced rotation** per account. Pinned games keep their slots. With 35 eligible games and no pins, groups start at games 1, 33 and 30. Existing accounts keep the old schedule until you opt in. Library cards show why a game is waiting. The Steam change in minutes compares consecutive valid readings up to 15 minutes apart. Missing or stale readings show a waiting message.
 
 ### Start from a Git checkout
 
@@ -56,6 +93,8 @@ npm run build
 npm start
 ```
 
+`npm start` runs the local web server. For Windows Desktop Edition, open `Start.exe` after building. The first build downloads the WebView2 SDK from NuGet and verifies its SHA-256.
+
 A personal `.env` or `config.json` is not needed for the first launch. Use `config.example.json` as a reference for manual configuration.
 
 ## Keep only selected games running
@@ -64,7 +103,7 @@ In **Library**, star the games you want, then choose **Selected only** on the ac
 
 ## Close the entire app
 
-Use the red **Quit app** power button beside **Resume all**. It stops all account tasks, closes the local server and exits the background application, keeping saved accounts, sessions and preferences. After the background app stops, the page tries to close its own tab. If browser policy refuses, the closed screen remains and you can close the tab yourself. Open the application shortcut to return. Quitting is temporarily unavailable during a native achievement operation.
+**Quit app** closes all local sessions and keeps accounts, saved logins and preferences. Wait until any achievement operation completes. Open **Start.exe** to return.
 
 ## Sign-in and saved accounts
 
@@ -90,6 +129,8 @@ You can remove the last entry and add a new one later. Conflicting account actio
 The reported state means the app sent a playing state to Steam. It does not independently verify credited hours. Refresh the library to update recorded playtime. Adding an App ID checks the Steam title; it does not grant ownership or guarantee playtime credit.
 
 ## Resume, health and settings backups
+
+**Library → Hour goals** shows progress and time remaining for games with a target. **Goals reached** lists only games whose Steam playtime has reached the target.
 
 Manual pause and active group progress are saved locally. The group clock stops during pause, disconnection and card farming. Graceful shutdown saves the current state; abnormal exit can lose up to 30 seconds since the last checkpoint. Offline time does not count toward rotation. Label-only changes preserve the group.
 
@@ -117,13 +158,15 @@ Account cards show the signed-in persona and available identity details. **Steam
 
 | Platform | Dashboard, hours and cards | Native achievement editor |
 | --- | --- | --- |
-| Windows | Supported; Node.js 22.13+ | Requires desktop Steam and the .NET Framework C# compiler. |
-| Linux | Supported; Node.js 22.13+ | Windows only; public progress reading may be available. |
+| Windows | Supported; Node.js 22.22.2+ / 24.15+ / 26+ | Requires desktop Steam and the .NET Framework C# compiler. |
+| Linux | Supported; Node.js 22.22.2+ / 24.15+ / 26+ | Windows only; public progress reading may be available. |
 | Docker / Linux | Compose example included; no live Docker validation recorded. | Not available. |
 
 `docker compose up --build` publishes the dashboard on host loopback. The example persists `data/`; persist `config.json` separately if you need account entries and preferences across container recreation. Keep the dashboard private to your machine.
 
 ## Local data and privacy
+
+**Accounts → Saved session → Protect session** opts a single account into Windows DPAPI protection for its current and future refresh tokens. After confirmation, the app verifies the protected record before replacing the old one. The same Windows user profile is required to open it. **Remove protection** explicitly restores plaintext storage. Settings backups exclude tokens. Passwords in hand-edited files, Steam caches and older backups are separate.
 
 | Location | Contents |
 | --- | --- |
@@ -140,7 +183,7 @@ The app has no analytics. Steam connections, artwork requests and external profi
 
 | Symptom | Check |
 | --- | --- |
-| `npm` or Node.js not found | Install Node.js 22.13+ and reopen the terminal or launcher. |
+| `npm` or Node.js not found | Use the Windows x64 ZIP and `Start.exe`. For a source build, open `Start.bat` and approve a local runtime or install Node.js with npm. |
 | Native build fails | Check the Windows .NET Framework compiler requirement and the build output. |
 | Sign-in asks for a code | Use the verification method Steam requests; a public profile name is not your login name. |
 | Library or progress unavailable | Check profile privacy, account ownership and the Steam connection; retry the library scan. |
@@ -150,7 +193,7 @@ The app has no analytics. Steam connections, artwork requests and external profi
 
 ## Development and contributions
 
-The backend uses TypeScript and the interface uses plain JavaScript/CSS. Windows and Linux builds run in [GitHub Actions](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml). The v2.5.0 checks passed **137 tests**, with desktop/mobile layout checks recorded for v2.4.10; see [release checks](docs/RELEASE_CHECKS.md) for scope and limitations.
+The backend uses TypeScript and the interface uses plain JavaScript/CSS. Windows and Linux builds run in [GitHub Actions](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml). See [release checks](docs/RELEASE_CHECKS.md) for test scope and limitations.
 
 Bug reports and feature requests are welcome in **English or Turkish**. Include the app version, operating system and reproduction steps. Never attach passwords, tokens, cookies, active QR codes or your private configuration. See [CONTRIBUTING.md](CONTRIBUTING.md) and [recent changes](docs/CHANGELOG.md).
 
@@ -166,6 +209,6 @@ It includes a SHA-256 source manifest and excludes local configuration, sessions
 
 **Joseph-06** · [GitHub](https://github.com/ykasapoglu06-bit) · [Steam: yuu55uuf](https://steamcommunity.com/id/yuu55uuf/)
 
-MIT licensed, with the original Alden (realalden27) attribution preserved. SAM.API is by Rick (gibbed) and retains its original license. Steam, game artwork and service marks belong to their respective owners. Steam HourForge X is independent of Valve and Steam. Read [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+Original contributions by Joseph-06 are covered by the [MIT license](LICENSE). Keep the [third-party notices](THIRD_PARTY_NOTICES.md) with distributed copies. SAM.API is by Rick (gibbed) and retains its original license. Steam, game artwork and service marks belong to their respective owners. Steam HourForge X is independent of Valve and Steam.
 
 If this project helps you, a GitHub star makes it easier to find again. Reproducible bug reports and documentation improvements are welcome.

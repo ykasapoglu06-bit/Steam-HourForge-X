@@ -24,6 +24,70 @@ import { SteamAccount } from "../src/account.js";
 import { ConfigSchema } from "../src/config.js";
 
 describe("SteamAccount", () => {
+  it('reserves the pending username until Guard finishes and commits only the approved login',async()=>{
+    const dir=mkdtempSync(join(tmpdir(),'hourforge-login-'));
+    const config=ConfigSchema.parse({accounts:[{name:'one',games:[440],enabled:false},{name:'two',games:[620],enabled:false}],settings:{dataDirectory:dir}});
+    const {AccountManager}=await import('../src/manager.js');
+    const file=join(dir,'config.json'),manager=new AccountManager(config,file);
+    const a=(manager as any).accounts[0];
+    const before=readFileSync(file,'utf8');
+    vi.spyOn(SteamUser.prototype,'logOn').mockImplementation(()=>{});
+    vi.spyOn(SteamUser.prototype,'logOff').mockImplementation(()=>{});
+    vi.spyOn(SteamUser.prototype,'gamesPlayed').mockImplementation(()=>{});
+    let approve!:()=>void;
+    authenticateMock.mockImplementationOnce(async(_c,_dir,_time,options)=>{
+      options.onGuard({methods:['approval']},vi.fn());
+      return new Promise(resolve=>{approve=()=>resolve({accountName:'demo',refreshToken:'approved'});});
+    });
+    authenticateMock.mockRejectedValueOnce(new Error('Unexpected duplicate'));
+    try {
+      await manager.login('one',{method:'credentials',accountName:'demo',password:'ephemeral'});
+      expect(a.state.authPhase).toBe('guard');
+      expect(readFileSync(file,'utf8')).toBe(before);
+      await expect(manager.login('two',{method:'credentials',accountName:'DEMO',password:'other'})).rejects.toThrow('ACCOUNT_LOGIN_EXISTS');
+      approve();
+      await vi.waitFor(()=>expect(a.client.logOn).toHaveBeenCalledWith({refreshToken:'approved'}));
+      const saved=JSON.parse(readFileSync(file,'utf8')).accounts[0];
+      expect(saved).toMatchObject({enabled:true,accountName:'demo'});
+      expect(saved.password).toBeUndefined();
+      expect(persistTokenMock).toHaveBeenCalledWith(join(dir,'tokens','one.txt'),'approved','demo');
+    } finally {approve?.();await manager.stopAll();authenticateMock.mockReset();rmSync(dir,{recursive:true,force:true});}
+  });
+  it('respects the minimum request gap when scheduling a reconnect',async()=>{
+    vi.useFakeTimers();
+    const config=ConfigSchema.parse({accounts:[{name:'gap',games:[440]}],settings:{minRequestGapMs:60000}});
+    const account=new SteamAccount(config.accounts[0]!,config.settings),a=account as any;
+    const logOn=vi.spyOn(a,'logOn').mockResolvedValue();
+    a.lastLogOnTime=Date.now();
+    a.scheduleReconnect();
+    await vi.advanceTimersByTimeAsync(59999);
+    expect(logOn).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(logOn).toHaveBeenCalledOnce();
+  });
+  it('keeps the saved login and group after the replacement password is rejected',async()=>{
+    const dir=mkdtempSync(join(tmpdir(),'hourforge-failed-login-'));
+    const {mkdirSync,writeFileSync}=await import('node:fs');
+    const token=join(dir,'tokens','example.txt');
+    mkdirSync(join(dir,'tokens'));
+    writeFileSync(token,'previous-session');
+    const config=ConfigSchema.parse({accounts:[{name:'example',games:['ALL'],accountName:'previous',enabled:false}],settings:{dataDirectory:dir}});
+    const {AccountManager}=await import('../src/manager.js');
+    const file=join(dir,'config.json'),manager=new AccountManager(config,file);
+    const a=(manager as any).accounts[0];
+    a.batchIndex=3;
+    const saved=readFileSync(file,'utf8');
+    authenticateMock.mockRejectedValueOnce(Object.assign(new Error('Rejected'),{eresult:5}));
+    vi.spyOn(a.client,'logOff').mockImplementation(()=>{});
+    vi.spyOn(a.client,'gamesPlayed').mockImplementation(()=>{});
+    try {
+      await manager.login('example',{method:'credentials',accountName:'other',password:'incorrect'});
+      await vi.waitFor(()=>expect(a.state.authError).toBe('AUTH_INVALID_CREDENTIALS'));
+      expect(readFileSync(token,'utf8')).toBe('previous-session');
+      expect(readFileSync(file,'utf8')).toBe(saved);
+      expect(a.batchIndex).toBe(3);
+    } finally {await manager.stopAll();rmSync(dir,{recursive:true,force:true});}
+  });
   it('keeps only selected games running without rotation and waits on an empty selection',()=>{
     const config=ConfigSchema.parse({accounts:[{name:'fixed',games:['ALL'],priorityGames:[730],farmingMode:'fixed'}]});
     const account=new SteamAccount(config.accounts[0]!,config.settings),internal=account as any;
@@ -143,7 +207,10 @@ describe("SteamAccount", () => {
     vi.spyOn(client,'getProductInfo').mockResolvedValue({apps:{620:{appinfo:{common:{name:'Portal 2'}}}}} as any);
     vi.spyOn(client,'gamesPlayed').mockImplementation(()=>{});
     await account.addGame(620);
-    expect(account.getState().library).toEqual([{appid:620,name:'Portal 2',playtimeMinutes:0}]);
+    expect(account.getState().library).toEqual([{
+      appid: 620, name: 'Portal 2', playtimeMinutes: 0, waitReason: 'active',
+      playtimeDeltaMinutes: null, measuredAt: null
+    }]);
     expect(account.getState().queue).toEqual([[620]]);
     expect(config.accounts[0]!.manualGames).toEqual([{appid:620,name:'Portal 2'}]);
     await expect(account.addGame(620)).rejects.toThrow('GAME_EXISTS');
@@ -202,6 +269,7 @@ describe("SteamAccount", () => {
     const account = new SteamAccount(config.accounts[0]!, config.settings);
     const client = (account as any).client;
     vi.spyOn(client, "gamesPlayed").mockImplementation(() => {});
+    Object.assign((account as any).state,{status:"farming",connectedSince:new Date()});
     account.pause();
     client.emit("playingState", false);
     expect(account.getState().manualPaused).toBe(true);
@@ -215,6 +283,7 @@ describe("SteamAccount", () => {
     const account = new SteamAccount(config.accounts[0]!, config.settings);
     const client = (account as any).client;
     vi.spyOn(client, "gamesPlayed").mockImplementation(() => {});
+    Object.assign((account as any).state,{status:"farming",connectedSince:new Date()});
     client.emit("playingState", true);
     account.pause();
     account.resume();
@@ -270,7 +339,7 @@ describe("SteamAccount", () => {
   it("initializes steamAccountName from saved token while preserving configured account name", () => {
     readSavedTokenMock.mockReturnValue({
       refreshToken: "token-abc",
-      accountName: "Alden",
+      accountName: "FixtureUser",
     });
 
     const config = ConfigSchema.parse({
@@ -280,7 +349,45 @@ describe("SteamAccount", () => {
 
     const state = account.getState();
     expect(state.name).toBe("main");
-    expect(state.steamAccountName).toBe("Alden");
+    expect(state.steamAccountName).toBe("FixtureUser");
+  });
+
+  it("does not attempt a new sign-in or write a session if a stored token cannot be read", async () => {
+    const config = ConfigSchema.parse({accounts: [{name: 'unreadable', games: [1], loginMethod: 'qr'}]});
+    const unavailable = () => { throw new Error('TOKEN_UNAVAILABLE'); };
+    readSavedTokenMock.mockImplementationOnce(unavailable).mockImplementationOnce(unavailable);
+    const account = new SteamAccount(config.accounts[0]!, config.settings);
+    const expected = {status: 'error', authPhase: 'idle', authError: 'TOKEN_UNAVAILABLE', lastError: 'TOKEN_UNAVAILABLE'};
+    expect(account.getState()).toMatchObject(expected);
+    vi.spyOn((account as any).client, 'gamesPlayed').mockImplementation(() => {});
+    vi.spyOn((account as any).client, 'logOff').mockImplementation(() => {});
+    try {
+      await account.start();
+      expect(account.getState()).toMatchObject(expected);
+      expect(authenticateMock).not.toHaveBeenCalled();
+      expect(persistTokenMock).not.toHaveBeenCalled();
+    } finally { await account.stop(); }
+  });
+
+  it("reports a failed renewal without disrupting the active session", () => {
+    const config = ConfigSchema.parse({accounts: [{name: 'renewal', games: [1]}]});
+    const account = new SteamAccount(config.accounts[0]!, config.settings), internal = account as any;
+    Object.assign(internal.state, {status: 'farming', connectedSince: new Date()});
+    persistTokenMock.mockImplementationOnce(() => { throw new Error('TOKEN_UNAVAILABLE'); });
+    internal.client.emit('refreshToken', 'fake-session');
+    expect(account.getState()).toMatchObject({status: 'farming', lastError: 'TOKEN_UNAVAILABLE'});
+    expect(JSON.stringify(account.getState())).not.toContain('fake-session');
+    internal.client.emit('refreshToken', 'fake-retry');
+    expect(account.getState()).toMatchObject({status: 'farming', lastError: null});
+  });
+
+  it("leaves an unreadable session intact after an authentication rejection", () => {
+    const config = ConfigSchema.parse({accounts: [{name: 'invalid-session', games: [1]}]});
+    const account = new SteamAccount(config.accounts[0]!, config.settings), internal = account as any;
+    readSavedTokenMock.mockImplementationOnce(() => { throw new Error('TOKEN_UNAVAILABLE'); });
+    internal.client.emit('error', Object.assign(new Error('Rejected'), {eresult: SteamUser.EResult.InvalidPassword}));
+    expect(account.getState()).toMatchObject({status: 'error', authError: 'TOKEN_UNAVAILABLE', lastError: 'TOKEN_UNAVAILABLE'});
+    expect(internal.reconnectTimer).toBeNull();
   });
 
   it("keeps a display name separate from the real Steam login name", () => {
@@ -297,14 +404,14 @@ describe("SteamAccount", () => {
 
     const state = account.getState();
     expect(state.name).toBe("alt");
-    expect(state.steamAccountName).toBe("Alden");
+    expect(state.steamAccountName).toBe("FixtureUser");
     expect(state.displayName).toBe("TestAcc");
   });
 
   it("skips logon when claimCheck detects duplicate active Steam account", async () => {
     readSavedTokenMock.mockReturnValue({
       refreshToken: "token-abc",
-      accountName: "Alden",
+      accountName: "FixtureUser",
     });
 
     const config = ConfigSchema.parse({
@@ -312,7 +419,7 @@ describe("SteamAccount", () => {
     });
 
     const claimCheck = vi.fn((_id: string | null, name: string | null) =>
-      name === "Alden" ? "main" : null,
+      name === "FixtureUser" ? "main" : null,
     );
     const account = new SteamAccount(config.accounts[0]!, config.settings, claimCheck);
 
@@ -350,6 +457,91 @@ describe('library synchronization',()=>{
   Object.assign(internal.state,{steamId:'76561198000000000',connectedSince:new Date(),status:'paused',isPaused:true,manualPaused:true});
   vi.spyOn(internal.client,'gamesPlayed').mockImplementation(()=>{});return {account,internal,config};
  }
+ it.each([0, 1, 31, 32])('keeps the account queue and next preview consistent over 35 rounds with %i pins', pins => {
+   vi.useFakeTimers();
+   const {account, internal} = fixture();
+   const games = Array.from({length: 35}, (_, i) => i + 1);
+   const counts = games.map(() => 0);
+   internal.allGames = games;
+   internal.state.library = games.map(appid => ({appid, name: String(appid), playtimeMinutes: 0}));
+   try {
+     const priorities = games.slice(0, pins);
+     account.setPreferences({label: 'Balanced', priorityGames: priorities, rotationMinutes: 5, balancedRotation: true});
+     account.resume();
+     for (let round = 0; round < games.length; round++) {
+       const {gamesPlaying, nextGames} = account.getState();
+       expect(gamesPlaying.slice(0, pins)).toEqual(priorities);
+       expect(new Set(gamesPlaying).size).toBe(32);
+       for (const id of gamesPlaying) counts[Number(id) - 1]++;
+       const rotating = counts.slice(pins);
+       expect(Math.max(...rotating) - Math.min(...rotating)).toBeLessThanOrEqual(1);
+       if (pins < 32) {
+         account.nextBatch();
+         expect(account.getState().gamesPlaying).toEqual(nextGames);
+       } else {
+         expect(account.getState().nextBatchAt).toBeNull();
+         expect(nextGames).toEqual([]);
+       }
+     }
+     if (!pins) expect(new Set(counts)).toEqual(new Set([32]));
+     expect(counts.slice(0, pins).every(count => count === 35)).toBe(true);
+   } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
+ });
+ it('measures only adjacent valid Steam totals, including unchanged zeroes', async () => {
+   vi.useFakeTimers();
+   const {account, internal} = fixture();
+   const read = vi.spyOn(internal.client, 'getUserOwnedApps');
+   const refresh = async (values: (number | null | undefined)[]) => {
+     vi.setSystemTime(Date.now() + 5 * 60_000);
+     read.mockResolvedValueOnce({apps: values.map((playtime_forever, i) => ({appid: i + 1, playtime_forever}))});
+     await account.refreshLibrary();
+     return account.getState().library;
+   };
+   try {
+     const first = await refresh([100, 0, undefined, 40, 20]);
+     expect(first.every(game => game.measuredAt === null && game.playtimeDeltaMinutes === null)).toBe(true);
+     const second = await refresh([106, 0, 5, null, 10]);
+     expect(second.map(game => game.playtimeDeltaMinutes)).toEqual([6, 0, null, null, null]);
+     expect(second.map(game => game.measuredAt)).toEqual([Date.now(), Date.now(), null, null, null]);
+     expect(second[3]!.playtimeMinutes).toBe(40);
+     const third = await refresh([109, 5, 9, 44, 12]);
+     expect(third.map(game => game.playtimeDeltaMinutes)).toEqual([3, 5, 4, null, 2]);
+     vi.setSystemTime(Date.now() + 15 * 60_000);
+     expect(account.getState().library.every(game => game.measuredAt === null && game.playtimeDeltaMinutes === null)).toBe(true);
+     expect((await refresh([109]))[0]?.playtimeDeltaMinutes).toBeNull();
+     vi.setSystemTime(Date.now() + 20 * 60_000);
+     expect((await refresh([112]))[0]?.playtimeDeltaMinutes).toBeNull();
+   } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
+ });
+ it('clears measurements on failures, license-only fallback and disconnect', async () => {
+   const {account, internal} = fixture();
+   const read = vi.spyOn(internal.client, 'getUserOwnedApps').mockResolvedValue({apps: [{appid: 1, playtime_forever: 54}]});
+   const game = () => account.getState().library[0];
+   const waiting = {playtimeMinutes: 54, playtimeDeltaMinutes: null, measuredAt: null};
+   try {
+     await account.refreshLibrary();
+     await account.refreshLibrary();
+     expect(game()?.playtimeDeltaMinutes).toBe(0);
+     read.mockRejectedValueOnce(new Error('Unavailable'));
+     await expect(account.refreshLibrary()).rejects.toThrow('Unavailable');
+     expect(game()).toMatchObject(waiting);
+     await account.refreshLibrary();
+     expect(game()).toMatchObject(waiting);
+     await account.refreshLibrary();
+     expect(game()?.playtimeDeltaMinutes).toBe(0);
+     vi.spyOn(internal, 'licensedGames').mockReturnValue([{appid: 1, name: 'Licensed'}]);
+     read.mockRejectedValueOnce(new Error('Unavailable'));
+     await account.refreshLibrary();
+     expect(account.getState().libraryError).toBe('LIBRARY_PLAYTIME_UNAVAILABLE');
+     expect(game()).toMatchObject(waiting);
+     await account.refreshLibrary();
+     expect(game()).toMatchObject(waiting);
+     await account.refreshLibrary();
+     expect(game()?.playtimeDeltaMinutes).toBe(0);
+     internal.client.emit('disconnected', 0, 'test');
+     expect(game()).toMatchObject({...waiting, waitReason: 'offline'});
+   } finally { vi.restoreAllMocks(); }
+ });
  it('merges newly licensed unplayed games and software, excluding DLC and tools',async()=>{
   const {account,internal}=fixture();
   vi.spyOn(internal.client,'getUserOwnedApps').mockResolvedValue({apps:[{appid:620,name:'Portal 2',playtime_forever:123}]});
@@ -407,13 +599,281 @@ it('keeps 32 reported games when the rotation timer reaches the final partial gr
 });
 
 describe('saved playtime state and goals',()=>{
+ it('advances the balanced ring at exact deadlines and preserves it across pauses and a restart', async () => {
+   vi.useFakeTimers();
+   const {dir, account, config, a} = setup('balanced-resume');
+   try {
+     account.setPreferences({label: 'Test', priorityGames: [], rotationMinutes: 5, balancedRotation: true});
+     expect(account.getState().gamesPlaying[0]).toBe(1);
+     await vi.advanceTimersByTimeAsync(5 * 60_000);
+     expect(account.getState().gamesPlaying[0]).toBe(33);
+     expect(account.getState().nextGames[0]).toBe(30);
+     await vi.advanceTimersByTimeAsync(2 * 60_000);
+     account.pause();
+     const saved = [...account.getState().gamesPlaying];
+     await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+     const again = new SteamAccount(config.accounts[0]!, config.settings), b = again as any;
+     vi.spyOn(b.client, 'gamesPlayed').mockImplementation(() => {});
+     vi.spyOn(b.client, 'getUserOwnedApps').mockResolvedValue({apps: a.state.library.map((g:any) => ({appid: g.appid, playtime_forever: 0}))});
+     Object.assign(b.state, {status: 'paused', steamId: '76561198000000000', connectedSince: new Date()});
+     await again.refreshLibrary();
+     expect(again.getState()).toMatchObject({gamesPlaying: saved, manualPaused: true, nextBatchAt: null});
+     again.resume();
+     expect(again.getState().nextBatchAt).toBe(Date.now() + 3 * 60_000);
+     await vi.advanceTimersByTimeAsync(3 * 60_000);
+     expect(again.getState().gamesPlaying[0]).toBe(30);
+     expect(again.getState().nextGames[0]).toBe(27);
+     again.setMode('fixed');
+     await vi.advanceTimersByTimeAsync(6 * 60_000);
+     again.setMode('hours');
+     expect(again.getState().gamesPlaying[0]).toBe(30);
+     again.nextBatch();
+     expect(again.getState().gamesPlaying[0]).toBe(27);
+   } finally { vi.useRealTimers(); vi.restoreAllMocks(); rmSync(dir, {recursive:true, force:true}); }
+ });
+ it('anchors balanced groups by App ID as priorities, goals, cards and ownership change', async () => {
+   vi.useFakeTimers();
+   const {dir, account, a} = setup('balanced-changes');
+   const preferences = {label: 'Test', priorityGames: [] as number[], rotationMinutes: 5};
+   try {
+     account.setPreferences({...preferences, balancedRotation: true});
+     account.nextBatch();
+     expect(account.getState().gamesPlaying[0]).toBe(33);
+     const end = account.getState().nextBatchAt;
+     vi.setSystemTime(Date.now() + 60_000);
+     account.setPreferences({...preferences, priorityGames: [33]});
+     expect(account.getState().balancedRotation).toBe(true);
+     expect(account.getState().gamesPlaying.slice(0, 3)).toEqual([33, 34, 35]);
+     expect(account.getState().nextBatchAt).toBe(end);
+     a.state.steamId = '76561198000000000';
+     const apps = a.allGames.filter((id:number) => id !== 34).map((appid:number) => ({appid, playtime_forever: 5}));
+     apps.push({appid: 36, playtime_forever: 0});
+     vi.spyOn(a.client, 'getUserOwnedApps').mockResolvedValue({apps});
+     await account.refreshLibrary();
+     expect(account.getState().gamesPlaying.slice(0, 3)).toEqual([33, 35, 36]);
+     account.setGoal(35, 5);
+     expect(account.getState().gamesPlaying.slice(0, 3)).toEqual([33, 36, 1]);
+     a.state.cardQueue = [{appid: 19, remaining: 2, name: 'Card'}];
+     account.setMode('cards');
+     expect(account.getState().gamesPlaying).toEqual([19]);
+     vi.setSystemTime(Date.now() + 40 * 60_000);
+     account.setMode('hours');
+     expect(account.getState().gamesPlaying.slice(0, 3)).toEqual([33, 36, 1]);
+     expect(account.getState().nextBatchAt).toBe(Date.now() + 4 * 60_000);
+     expect(() => account.setPreferences({...preferences, balancedRotation: false}, () => { throw new Error('disk'); })).toThrow('disk');
+     expect(account.getState().balancedRotation).toBe(true);
+     account.setPreferences({...preferences, balancedRotation: false});
+     expect(account.getState().gamesPlaying[0]).toBe(1);
+     account.nextBatch();
+     account.nextBatch();
+     expect(account.getState().gamesPlaying[0]).toBe(1);
+   } finally { vi.useRealTimers(); vi.restoreAllMocks(); rmSync(dir, {recursive:true, force:true}); }
+ });
+ it('identifies the first upcoming group, active session state, full pins, completed goals and mode exclusions', () => {
+   vi.useFakeTimers();
+   const {dir, account, a} = setup('reasons');
+   const game = (id: number) => account.getState().library.find(g => g.appid === id)!;
+   const pin = (n: number) => account.setPreferences({label: 'Test', priorityGames: a.allGames.slice(0,n), rotationMinutes: 5});
+   try {
+     pin(31);
+     expect(game(32).waitReason).toBe('active');
+     expect(game(34)).toMatchObject({waitReason:'group', waitGroup:3});
+     account.nextBatch();
+     expect(game(34)).toMatchObject({waitReason:'group', waitGroup:2});
+     expect(game(33).waitReason).toBe('active');
+     account.pause();
+     expect(game(33).waitReason).toBe('paused');
+     account.resume();
+     a.client.emit('playingState', true);
+     expect(game(33).waitReason).toBe('paused');
+     a.client.emit('playingState', false);
+     expect(game(33).waitReason).toBe('active');
+     pin(32);
+     expect(game(33).waitReason).toBe('full');
+     expect(game(33).waitGroup).toBeUndefined();
+     account.setMode('fixed');
+     expect(game(33).waitReason).toBe('unselected');
+     a.state.cardQueue = [{appid: 33, remaining: 2}, {appid: 34, remaining: 1}];
+     account.setMode('cards');
+     expect(game(33).waitReason).toBe('active');
+     expect(game(34).waitReason).toBe('cards');
+     expect(game(2).waitReason).toBe('cards');
+     account.setGoal(1, 100);
+     expect(game(1).waitReason).toBe('goal');
+     account.setMode('hours');
+     expect(game(1).waitReason).toBe('goal');
+     expect(game(33).waitReason).toBe('active');
+     a.client.emit('disconnected', 0, 'test');
+     expect(game(33).waitReason).toBe('offline');
+   } finally { vi.useRealTimers(); vi.restoreAllMocks(); rmSync(dir, {recursive:true, force:true}); }
+ });
+ it('reports the group immediately after a short pause and after a Steam block',()=>{
+  vi.useFakeTimers();
+  const {dir,account,a}=setup('quick-resume');
+  try {
+   a.refreshGames();
+   const expected=[...a.state.gamesPlaying];
+   account.pause();
+   expect(a.client.gamesPlayed).toHaveBeenLastCalledWith([]);
+   account.resume();
+   expect(a.client.gamesPlayed).toHaveBeenLastCalledWith(expected);
+   a.client.gamesPlayed.mockClear();
+   a.client.emit('playingState',true);
+   a.client.emit('playingState',false);
+   expect(a.client.gamesPlayed).toHaveBeenCalledWith(expected);
+  } finally {vi.useRealTimers();vi.restoreAllMocks();rmSync(dir,{recursive:true,force:true});}
+ });
+ it('rotates on the exact active minute even between refresh ticks',async()=>{
+  vi.useFakeTimers();
+  const {dir,account,a}=setup('rotation-deadline');
+  try {
+   vi.spyOn(a,'logOn').mockResolvedValue();
+   vi.spyOn(a.client,'logOff').mockImplementation(()=>{});
+   await account.start();
+   account.setPreferences({label:'Seven',priorityGames:[],rotationMinutes:7});
+   await vi.advanceTimersByTimeAsync(2*60000);
+   account.pause();
+   await vi.advanceTimersByTimeAsync(6*60000);
+   account.resume();
+   await vi.advanceTimersByTimeAsync(5*60000-1);
+   expect(a.state.batchIndex).toBe(0);
+   await vi.advanceTimersByTimeAsync(1);
+   expect(a.state.batchIndex).toBe(1);
+   expect(a.state.gamesPlaying[0]).toBe(33);
+  } finally {await account.stop();vi.useRealTimers();vi.restoreAllMocks();rmSync(dir,{recursive:true,force:true});}
+ });
+ it('keeps the hours clock frozen during selected-only mode and offline resume',async()=>{
+  vi.useFakeTimers();
+  const {dir,account,a}=setup('fixed-pause');
+  try {
+   a.refreshGames();
+   account.setMode('fixed');
+   vi.setSystemTime(Date.now()+3600000);
+   account.setMode('hours');
+   expect(a.state.nextBatchAt-Date.now()).toBe(1200000);
+   a.client.emit('disconnected',0);
+   account.resume();
+   vi.setSystemTime(Date.now()+3600000);
+   Object.assign(a.state,{connectedSince:new Date(),status:'farming'});
+   a.refreshGames();
+   expect(a.state.nextBatchAt-Date.now()).toBe(1200000);
+  } finally {vi.useRealTimers();vi.restoreAllMocks();rmSync(dir,{recursive:true,force:true});}
+ });
+ it('clears the previous library, goal results and card state on logout',async()=>{
+  const {dir,account,a}=setup('clear-login');
+  try {
+   vi.spyOn(a.client,'logOff').mockImplementation(()=>{});
+   Object.assign(a.state,{cardQueue:[{appid:2,name:'Old',remaining:2}],libraryCheckedAt:123,libraryError:'LIBRARY_UNAVAILABLE'});
+   account.setGoal(1,120);
+   await account.logout();
+   a.client.emit('accountInfo','Late profile');
+   expect(account.getState()).toMatchObject({
+    library:[],libraryCheckedAt:null,libraryError:null,eligibleCardQueue:[],completedGoalIds:[],
+    displayName:null,eligibleGameCount:0,hourGoals:{1:120}
+   });
+  } finally {vi.restoreAllMocks();rmSync(dir,{recursive:true,force:true});}
+ });
+ it('ignores a delayed loggedOn continuation after disconnecting mid-refresh',async()=>{
+  const {dir,account,a}=setup('disconnect');
+  try {
+   a.client.steamID={getSteamID64:()=> '76561198000000000'};
+   vi.spyOn(a.client,'setPersona').mockImplementation(()=>{});
+   vi.spyOn(a.client,'getPersonas').mockResolvedValue({personas:{}});
+   let finish!:(value:unknown)=>void;
+   vi.spyOn(a.client,'getUserOwnedApps').mockImplementation(()=>new Promise(resolve=>finish=resolve));
+   a.client.emit('loggedOn');
+   a.client.emit('disconnected',0);
+   finish({apps:[{appid:99999}]});
+   await new Promise(resolve=>setImmediate(resolve));
+   expect(account.getState()).toMatchObject({status:'reconnecting',connectedSince:null,libraryRefreshing:false});
+   expect(a.client.gamesPlayed).not.toHaveBeenCalled();
+   expect(a.state.library).toHaveLength(35);
+  } finally {vi.restoreAllMocks();rmSync(dir,{recursive:true,force:true});}
+ });
+ it('previews all saved IDs without exceeding 32 games per group or report',async()=>{
+   const ids=Array.from({length:65},(_,i)=>i+1);
+   const {dir,account,a}=setup('large-list',ids);
+   try{
+     expect(account.getState().gamesPlaying).toHaveLength(32);
+     a.refreshGames();
+     const groups=account.getState().queue;
+     expect(groups).toHaveLength(3);
+     expect(groups.every(group=>group.length<=32 && new Set(group).size===group.length)).toBe(true);
+     expect(new Set(groups.flat())).toEqual(new Set(ids));
+     expect(a.client.gamesPlayed).toHaveBeenLastCalledWith(ids.slice(0,32));
+     a.state.priorityGames=ids.slice(0,32);
+     a.refreshGames();
+     expect(account.getState().queue).toEqual([ids.slice(0,32)]);
+     expect(account.getState().library.find(game=>game.appid===33)?.waitReason).toBe('full');
+   }finally{await account.stop();vi.restoreAllMocks();rmSync(dir,{recursive:true,force:true});}
+ });
  function setup(name:string,games:(number|string)[]=['ALL']){const dir=mkdtempSync(join(tmpdir(),'hourforge-resume-'));const config=ConfigSchema.parse({accounts:[{name,games}],settings:{dataDirectory:dir}});const account=new SteamAccount(config.accounts[0]!,config.settings),a=account as any;a.allGames=Array.from({length:35},(_,i)=>i+1);Object.assign(a.state,{status:'farming',connectedSince:new Date(),library:a.allGames.map((appid:number)=>({appid,name:'Demo '+appid,playtimeMinutes:appid===1?120:0}))});vi.spyOn(a.client,'gamesPlayed').mockImplementation(()=>{});a.batchStartedAt=Date.now()-600000;return {dir,config,account,a};}
+ it('combines desktop detection and Steam blocking without overriding a manual pause',()=>{
+   vi.useFakeTimers();
+   const {dir,account,a}=setup('desktop-mixed');
+   try{
+     a.refreshGames();
+     const deadline=a.state.nextBatchAt;
+     account.localGameChanged(730);
+     expect(account.getState()).toMatchObject({pauseReason:'local',playingAppId:730,status:'paused',nextBatchAt:null});
+     expect(a.client.gamesPlayed).toHaveBeenLastCalledWith([]);
+     a.client.emit('playingState',true,440);
+     account.localGameChanged(0);
+     expect(account.getState()).toMatchObject({pauseReason:'steam',playingAppId:440,status:'paused'});
+     vi.setSystemTime(Date.now()+300000);
+     a.client.emit('playingState',false);
+     expect(account.getState()).toMatchObject({pauseReason:null,status:'farming',nextBatchAt:deadline+300000});
+     account.localGameChanged(730);
+     account.pause();
+     account.localGameChanged(0);
+     expect(account.getState()).toMatchObject({manualPaused:true,pauseReason:'manual',status:'paused'});
+     account.resume();
+     expect(account.getState().status).toBe('farming');
+   }finally{vi.useRealTimers();vi.restoreAllMocks();rmSync(dir,{recursive:true,force:true});}
+ });
+ it('saves custom order, pins and mode, applies one-click presets and rejects failed writes atomically',()=>{
+   const {dir,account,a}=setup('desktop-profile');
+   try{
+     const save=vi.fn();
+     account.setPreferences({label:'Desktop',rotationMinutes:45,priorityGames:[2],gameOrder:[34,33,1]});
+     expect(account.getState().gamesPlaying.slice(0,4)).toEqual([2,34,33,1]);
+     account.applyProfile('save',save);
+     account.applyProfile('balanced',save);
+     expect(account.getState().balancedRotation).toBe(true);
+     account.applyProfile('selected',save);
+     expect(account.getState().gamesPlaying).toEqual([2]);
+     account.setPreferences({label:'Desktop',rotationMinutes:20,priorityGames:[],gameOrder:[5]});
+     account.applyProfile('custom',save);
+     expect(account.getState()).toMatchObject({mode:'hours',hasCustomProfile:true,rotationMinutes:45,priorityGames:[2],gameOrder:[34,33,1]});
+     expect(()=>account.applyProfile('cards',()=>{throw Error('disk');})).toThrow('disk');
+     expect(account.getState().mode).toBe('hours');
+     expect(()=>account.setPreferences({label:'Desktop',rotationMinutes:20,priorityGames:[],gameOrder:[999]})).toThrow('PRIORITY_NOT_OWNED');
+     account.setGoal(1,600,save,35);
+     expect(account.getState().goalPace[1]).toBe(35);
+     expect(()=>account.setGoal(1,600,save,1441)).toThrow('INVALID_SETTINGS');
+     account.setGoal(1,null,save);
+     expect(account.getState().goalPace[1]).toBeUndefined();
+     a.state.cardStatus='ready';a.state.cardQueue=[{appid:2,name:'Check',remaining:1}];
+     a.refreshGames();a.state.cardQueue=[];a.refreshGames();a.refreshGames();
+     expect(a.state.events.filter((e:any)=>e.kind==='cardsEmpty')).toHaveLength(1);
+     a.client.emit('disconnected',0,'test');
+     expect(a.state.events.filter((e:any)=>e.kind==='disconnected')).toHaveLength(1);
+   }finally{vi.restoreAllMocks();rmSync(dir,{recursive:true,force:true});}
+ });
  it('freezes remaining time while paused and preserves a label-only change',()=>{vi.useFakeTimers();const {dir,account,a}=setup('freeze');try{a.batchIndex=1;account.pause();const start=a.batchStartedAt;vi.setSystemTime(Date.now()+3600000);account.setPreferences({label:'Renamed',priorityGames:[],rotationMinutes:30});expect(a.batchIndex).toBe(1);account.resume();expect(a.batchIndex).toBe(1);expect(a.state.nextBatchAt-Date.now()).toBe(1200000);expect(a.batchStartedAt).toBeGreaterThan(start);}finally{vi.useRealTimers();vi.restoreAllMocks();rmSync(dir,{recursive:true,force:true});}});
  it('restores group, remaining time and pause after recreation',()=>{const {dir,config,account,a}=setup('recreate');try{a.batchIndex=1;account.pause();const again=new SteamAccount(config.accounts[0]!,config.settings),b=again as any;expect(again.getState().manualPaused).toBe(true);expect(b.batchIndex).toBe(1);expect(b.savedRemainingMs).toBeGreaterThan(1199000);expect(b.savedRemainingMs).toBeLessThanOrEqual(1200000);}finally{rmSync(dir,{recursive:true,force:true});vi.restoreAllMocks();}});
  it('restores a running group without counting the time the application was closed',async()=>{
   vi.useFakeTimers();const {dir,config,account,a}=setup('offline-time');try{a.batchIndex=1;account.checkpoint();const at=Date.now();vi.setSystemTime(at+86400000);const again=new SteamAccount(config.accounts[0]!,config.settings),b=again as any;b.state.steamId='76561198000000000';b.state.status='online';b.state.connectedSince=null;vi.spyOn(b.client,'getUserOwnedApps').mockResolvedValue({apps:a.state.library.map((g:any)=>({...g,playtime_forever:0}))});vi.spyOn(b.client,'gamesPlayed').mockImplementation(()=>{});await again.refreshLibrary();Object.assign(b.state,{status:'farming',connectedSince:new Date()});b.refreshGames();expect(b.batchIndex).toBe(1);expect(b.state.nextBatchAt-Date.now()).toBe(1200000);}finally{vi.useRealTimers();vi.restoreAllMocks();rmSync(dir,{recursive:true,force:true});}
  });
- it('keeps the full library visible but reports only explicit game scope',()=>{const {dir,account,a}=setup('scope',[1]);try{a.refreshGames();expect(account.getState().library).toHaveLength(35);expect(account.getState().gamesPlaying).toEqual([1]);}finally{rmSync(dir,{recursive:true,force:true});vi.restoreAllMocks();}});
+ it('keeps the full library visible but reports only explicit game scope', () => {
+   const {dir, account, a} = setup('scope', [1]);
+   try {
+     a.refreshGames();
+     expect(account.getState().library).toHaveLength(35);
+     expect(account.getState().gamesPlaying).toEqual([1]);
+     expect(account.getState().library.slice(1).every(game => game.waitReason === 'unselected')).toBe(true);
+   } finally { rmSync(dir, {recursive:true, force:true}); vi.restoreAllMocks(); }
+ });
  it('removes a goal-completed game only after refreshed Steam totals confirm it',async()=>{
   const {dir,account,a}=setup('confirmed-goal');try{a.state.steamId='76561198000000000';account.setGoal(1,600);a.refreshGames();expect(account.getState().gamesPlaying).toContain(1);vi.spyOn(a.client,'getUserOwnedApps').mockResolvedValue({apps:a.state.library.map((g:any)=>({...g,playtime_forever:g.appid===1?600:0}))});await account.refreshLibrary();expect(account.getState().gamesPlaying).not.toContain(1);expect(account.getState().completedGoalIds).toContain(1);expect(account.getState().events.some(e=>e.kind==='goalReached')).toBe(true);expect(account.getState().gamesPlaying).toHaveLength(32);}finally{rmSync(dir,{recursive:true,force:true});vi.restoreAllMocks();}
  });

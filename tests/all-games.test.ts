@@ -1,5 +1,33 @@
 import { expect, it } from "vitest";
-import { gameBatch, batchCount } from "../src/all-games.js";
+import { gameBatch, batchCount, gameRotation } from "../src/all-games.js";
+
+it.each([0, 1, 31, 32])("balances every prefix of a 35-game rotation with %i pins", pins => {
+  const games = Array.from({ length: 35 }, (_, i) => i + 1);
+  const priorities = games.slice(0, pins);
+  const rotating = games.slice(pins);
+  const counts = new Map(rotating.map(id => [id, 0]));
+  const rotation = gameRotation(games, priorities, true);
+  for (let round = 0; round < rotating.length; round++) {
+    const group = rotation.group(round);
+    expect(group).toHaveLength(32);
+    expect(new Set(group).size).toBe(32);
+    expect(group.slice(0, pins)).toEqual(priorities);
+    for (const id of group.slice(pins)) counts.set(id, counts.get(id)! + 1);
+    expect(Math.max(...counts.values()) - Math.min(...counts.values())).toBeLessThanOrEqual(1);
+  }
+  for (const count of counts.values()) expect(count).toBe(32 - pins);
+  if (!pins) expect(rotation.group(2)[0]).toBe(30);
+});
+
+it("continues from the first surviving unpinned game in the previous order", () => {
+  const games = [800, 301, 175, 910, 27, ...Array.from({ length: 35 }, (_, i) => i + 1)];
+  const order = gameRotation(games, [], true).orderFrom(0);
+  const changed = gameRotation([999, ...games.slice(1)], [301, 175], true, order);
+  expect(changed.group(0).slice(0, 4)).toEqual([301, 175, 910, 27]);
+  expect(changed.group(0)).toHaveLength(32);
+  expect(gameRotation([], [], true, order).group(1)).toEqual([]);
+  expect(gameBatch([8, 8, 3], 8, [3, 9], true)).toEqual([3, 8]);
+});
 
 it("rotates every owned game without exceeding 32 concurrent games", () => {
   const games = Array.from({ length: 35 }, (_, i) => i + 1);

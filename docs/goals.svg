@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 294" width="1000" height="294" role="img" aria-labelledby="title desc">
+  <title id="title">Steam HourForge X · Hour goals</title>
+  <desc id="desc">Example library. Portal 2 has 90 minutes left, Team Fortress 2 has 45 minutes left. Counter-Strike 2 has reached its goal and left the queue.</desc>
+  <rect width="1000" height="294" rx="18" fill="#081422"/>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" fill="#edf5fc">
+    <g transform="translate(26 19) scale(.66)">
+      <rect width="64" height="64" rx="17" fill="#243650"/>
+      <path d="M18 15v34M32 15v34M46 15v34" stroke="#93b9e6" stroke-width="7" stroke-linecap="round"/>
+      <path d="M14 23h36M14 41h36" stroke="#e8b06b" stroke-width="7" stroke-linecap="round"/>
+      <path d="M32 19v8M18 37v8M46 37v8" stroke="#93b9e6" stroke-width="7"/>
+    </g>
+    <text x="83" y="48" font-size="24" font-weight="700">Hour goals</text>
+    <text x="972" y="46" text-anchor="end" font-size="17" fill="#a8bacd">Sample library   ·   2 active   /   1 complete</text>
+    <g fill="#102336">
+      <rect x="18" y="78" width="964" height="58" rx="10"/>
+      <rect x="18" y="146" width="964" height="58" rx="10"/>
+      <rect x="18" y="214" width="964" height="58" rx="10"/>
+    </g>
+    <g font-size="20" font-weight="600">
+      <text x="40" y="114">Portal 2</text>
+      <text x="40" y="182">Team Fortress 2</text>
+      <text x="40" y="250">Counter-Strike 2</text>
+    </g>
+    <g font-size="18" fill="#cad9e8" text-anchor="end">
+      <text x="434" y="114">2 h 30 min / 4 h</text>
+      <text x="434" y="182">4 h 15 min / 5 h</text>
+      <text x="434" y="250">2 h 05 min / 2 h</text>
+    </g>
+    <g fill="none" stroke-width="10" stroke-linecap="round">
+      <path d="M476 107h296 M476 175h296 M476 243h296" stroke="#2b4359"/>
+      <path d="M476 107h185 M476 175h251.6" stroke="#58d5ff"/>
+      <path d="M476 243h296" stroke="#8cd8b8"/>
+    </g>
+    <g text-anchor="end" font-size="18" font-weight="600" fill="#58d5ff">
+      <text x="956" y="114">1 h 30 min left</text>
+      <text x="956" y="182">45 min left</text>
+      <text x="956" y="250" fill="#8cd8b8">✓ Goal reached</text>
+    </g>
+  </g>
+</svg>

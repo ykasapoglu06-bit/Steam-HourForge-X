@@ -1,5 +1,21 @@
 export const messages = {
   "en": {
+    "balancedRotation": "Balanced rotation",
+    "balanceHelp": "Pinned games stay in every group. Other games take turns from where the last group ended.",
+    "reason": {"active":"Active","paused":"Paused","offline":"Offline","goal":"Goal reached","cards":"Waiting for card drops","full":"All 32 slots are pinned","unselected":"Outside your selection","group":"Queue position · Group {group}"},
+    "measured": "Steam · +{minutes} min at {time}",
+    "waitingForTime": "Waiting for playtime data",
+    "tokenSettings": "Saved session",
+    "tokenIntro": "Windows can protect this account’s saved Steam session with your current Windows profile. This setting also applies to future sessions. It leaves passwords and manual configuration unchanged.",
+    "storage": {"available":"Session protection is off.","protected":"Protected by your Windows profile.","unsupported":"Protection is available on Windows only.","unavailable":"Windows could not open this session. Check the Windows profile."},
+    "protectToken": "Protect session",
+    "unprotectToken": "Remove protection",
+    "confirmProtect": "Protect the saved session for {name} with this Windows profile? Other Windows profiles cannot open it.",
+    "confirmUnprotect": "Save the session for {name} as plain text again? Anyone who can read the file could use it.",
+    "versions": "Running {running} · On disk {disk}",
+    "restartHint": "The installed version changed. When ready, close the app and run Start again.",
+    "restartChoice": "Close to update",
+    "restartConfirm": "Stop the current session? Open Start again to use the installed version.",
     "tagline": "Your games. Your control.",
     "versionMismatchTitle": "Restart Steam HourForge X",
     "versionMismatchHelp": "The page and background app are from different versions. Quit the background app, open the Steam HourForge X shortcut again, then reload this page. Your saved accounts are kept.",
@@ -16,6 +32,14 @@ export const messages = {
     "connected": "Connected",
     "active": "Active",
     "all": "All games",
+    "filterGoals": "Hour goals",
+    "filterCompleted": "Goals reached",
+    "goalRemaining": "{hours} h {minutes} min left",
+    "fixedWaiting": "No selected games are running",
+    "fixedWaitingHelp": "Star another eligible game or change a playtime goal in Library.",
+    "backupDetails": "{pins} starred · {manual} manual · {goals} goals · {minutes} min per group",
+    "backupPaused": "Starts paused",
+    "backupRunning": "Starts on connection",
     "pinned": "Priority",
     "cards": "Cards",
     "search": "Search by game name or App ID",
@@ -198,6 +222,9 @@ export const messages = {
       "AUTH_TIMEOUT": "Sign-in timed out. Try again.",
       "AUTH_EXPIRED": "This sign-in has expired. Start again.",
       "AUTH_UNAVAILABLE": "Steam could not complete sign-in. Check your connection and try again.",
+      "TOKEN_CONFIRM_REQUIRED": "Confirm the session protection change.",
+      "TOKEN_UNAVAILABLE": "Could not open the session. Check your Windows profile and file access.",
+      "TOKEN_UNSUPPORTED": "Windows session protection is unavailable.",
       "ACCOUNT_ALREADY_CONNECTED": "Disconnect this account before starting another sign-in.",
       "LOGIN_CANCELLED": "Sign-in cancelled.",
       "SAM_SESSION_RELEASE_FAILED": "The playtime session could not be released. Disconnect this account and retry.",
@@ -271,7 +298,7 @@ export const messages = {
     "aboutLanguages": "Languages",
     "aboutLanguagesValue": "English & Türkçe",
     "aboutLicense": "License & credits",
-    "aboutCredits": "MIT application with preserved upstream attribution. SAM.API by Rick (gibbed), distributed under its original license. Service logos identify their respective owners. Not affiliated with Valve, Steam or the linked services.",
+    "aboutCredits": "Original contributions © 2026 Joseph-06 (MIT). See THIRD_PARTY_NOTICES.md for incorporated code. SAM.API by Rick (gibbed), distributed under its original license. Service logos identify their respective owners. Not affiliated with Valve, Steam or the linked services.",
     "aboutLimits": "Practical limits",
     "aboutLimitsText": "Steam allows up to 32 games per account at once. Steam controls playtime credit and card eligibility. SAM needs Windows, the Steam desktop client and a matching account.",
     "aboutSource": "Source code",
@@ -315,7 +342,7 @@ export const messages = {
     "mode_hours": "Hours first",
     "mode_cards": "Cards first",
     "mode_fixed": "Selected only",
-    "aboutVersion": "Version 2.5.0",
+    "aboutVersion": "Version 3.2.0",
     "aboutDocs": "Documentation",
     "aboutLocal": "Local dashboard",
     "projectOwner": "Project owner",
@@ -376,6 +403,22 @@ export const messages = {
     "noAccountsHelp": "Add an account to sign in with your Steam username and password, or a QR code."
   },
   "tr": {
+    "balancedRotation": "Dengeli sıra",
+    "balanceHelp": "Yıldızlı oyunlar her grupta kalır. Diğer oyunlar önceki grubun kaldığı yerden sırayla devam eder.",
+    "reason": {"active":"Aktif","paused":"Duraklatıldı","offline":"Çevrimdışı","goal":"Hedef tamamlandı","cards":"Kart sırası bekleniyor","full":"32 yer de yıldızlı oyunlara ayrıldı","unselected":"Seçili oyun değil","group":"Sırada · {group}. grup"},
+    "measured": "Steam · +{minutes} dk · {time}",
+    "waitingForTime": "Süre verisi bekleniyor",
+    "tokenSettings": "Kayıtlı oturum",
+    "tokenIntro": "Windows, bu hesabın kayıtlı Steam oturumunu mevcut Windows profiline bağlayabilir. Seçimin sonraki oturumlarda da geçerli olur. Şifreler ve elle yazılan ayarlar değişmez.",
+    "storage": {"available":"Oturum koruması kapalı.","protected":"Windows profilinle korunuyor.","unsupported":"Oturum koruması yalnızca Windows’ta kullanılabilir.","unavailable":"Windows bu oturumu açamadı. Windows profilini kontrol et."},
+    "protectToken": "Oturumu koru",
+    "unprotectToken": "Korumayı kaldır",
+    "confirmProtect": "{name} oturumu bu Windows profiline bağlansın mı? Diğer Windows profilleri bu oturumu açamaz.",
+    "confirmUnprotect": "{name} oturumu tekrar düz metin olarak kaydedilsin mi? Dosyayı okuyabilenler bu oturumu kullanabilir.",
+    "versions": "Çalışan {running} · Diskte {disk}",
+    "restartHint": "Diskteki sürüm değişti. Hazır olduğunda uygulamayı kapatıp Start’ı yeniden aç.",
+    "restartChoice": "Güncellemek için kapat",
+    "restartConfirm": "Mevcut oturum durdurulsun mu? Diskteki sürümü kullanmak için Start’ı yeniden aç.",
     "tagline": "Oyunların. Senin kontrolünde.",
     "versionMismatchTitle": "Steam HourForge X'i yeniden başlat",
     "versionMismatchHelp": "Sayfa ile arka plandaki uygulama farklı sürümlerde. Arka plan uygulamasını kapatıp Steam HourForge X kısayolunu yeniden aç; ardından bu sayfayı yenile. Kayıtlı hesapların korunur.",
@@ -392,6 +435,14 @@ export const messages = {
     "connected": "Bağlı",
     "active": "Aktif",
     "all": "Tüm oyunlar",
+    "filterGoals": "Saat hedefleri",
+    "filterCompleted": "Tamamlananlar",
+    "goalRemaining": "{hours} sa {minutes} dk kaldı",
+    "fixedWaiting": "Çalışan seçili oyun yok",
+    "fixedWaitingHelp": "Kütüphanede uygun bir oyuna yıldız ver veya saat hedefini değiştir.",
+    "backupDetails": "{pins} yıldızlı · {manual} elle eklenen · {goals} hedef · grup başına {minutes} dk",
+    "backupPaused": "Duraklatılmış başlar",
+    "backupRunning": "Bağlanınca çalışır",
     "pinned": "Öncelikli",
     "cards": "Kartlar",
     "search": "Oyun adı veya App ID ara",
@@ -574,6 +625,9 @@ export const messages = {
       "AUTH_TIMEOUT": "Girişin süresi doldu. Tekrar dene.",
       "AUTH_EXPIRED": "Bu girişin süresi dolmuş. Yeniden başlat.",
       "AUTH_UNAVAILABLE": "Steam girişi tamamlanamadı. Bağlantını kontrol edip tekrar dene.",
+      "TOKEN_CONFIRM_REQUIRED": "Oturum koruması değişikliğini onayla.",
+      "TOKEN_UNAVAILABLE": "Oturum dosyası açılamadı. Windows profilini ve dosya erişimini kontrol et.",
+      "TOKEN_UNSUPPORTED": "Windows oturum koruması kullanılamıyor.",
       "ACCOUNT_ALREADY_CONNECTED": "Yeni bir giriş başlatmadan önce bu hesabın bağlantısını kes.",
       "LOGIN_CANCELLED": "Giriş iptal edildi.",
       "SAM_SESSION_RELEASE_FAILED": "Saat oturumu ayrılamadı. Hesabın bağlantısını kesip tekrar dene.",
@@ -647,7 +701,7 @@ export const messages = {
     "aboutLanguages": "Diller",
     "aboutLanguagesValue": "Türkçe ve English",
     "aboutLicense": "Lisans ve katkılar",
-    "aboutCredits": "MIT lisanslı uygulama; temel alınan kodun atıfları korunur. Rick (gibbed) tarafından geliştirilen SAM.API kendi lisansıyla dağıtılır. Hizmet logoları ilgili sahiplerini tanımlar. Valve, Steam veya bağlantı verilen hizmetlerle ilişkili değildir.",
+    "aboutCredits": "Özgün katkılar © 2026 Joseph-06 (MIT). Uyarlanan kodun lisansı THIRD_PARTY_NOTICES.md dosyasındadır. Rick (gibbed) tarafından geliştirilen SAM.API kendi lisansıyla dağıtılır. Hizmet logoları ilgili sahiplerini tanımlar. Valve, Steam veya bağlantı verilen hizmetlerle ilişkili değildir.",
     "aboutLimits": "Çalışma sınırları",
     "aboutLimitsText": "Steam hesap başına aynı anda en fazla 32 oyun kabul eder. Saat ve kart haklarını Steam belirler. SAM için Windows, Steam masaüstü istemcisi ve eşleşen hesap gerekir.",
     "aboutSource": "Kaynak kodu",
@@ -691,7 +745,7 @@ export const messages = {
     "mode_hours": "Önce saat",
     "mode_cards": "Önce kart",
     "mode_fixed": "Yalnızca seçtiklerim",
-    "aboutVersion": "Sürüm 2.5.0",
+    "aboutVersion": "Sürüm 3.2.0",
     "aboutDocs": "Belgeler",
     "aboutLocal": "Yerel kontrol paneli",
     "projectOwner": "Proje sahibi",
@@ -752,8 +806,14 @@ export const messages = {
     "noAccountsHelp": "Steam hesap adın ve şifrenle ya da QR koduyla giriş yapmak için bir hesap ekle."
   }
 };
+import {german} from './de.js';
+import {labels} from './labels.js';
+messages.de=german;
+for(const [key,translations] of Object.entries(labels)){
+  ['tr','en','de'].forEach((lang,index)=>messages[lang][key]=translations[index]);
+}
 let saved; try { if(typeof window!=='undefined') saved = window.localStorage.getItem('steam-hourforge-x.language'); } catch {}
-export let language = ['tr','en'].includes(saved) ? saved : 'tr';
-export function setLanguage(value) { language = value === 'en' ? 'en' : 'tr'; try { localStorage.setItem('steam-hourforge-x.language', language); } catch {} }
+export let language = ['tr','en','de'].includes(saved) ? saved : 'tr';
+export function setLanguage(value) { language = ['tr','en','de'].includes(value) ? value : 'tr'; try { localStorage.setItem('steam-hourforge-x.language', language); } catch {} }
 export function t(key, vars={}) { let value=key.split('.').reduce((obj,k)=>obj?.[k],messages[language]);if(typeof value!=='string')value=key.split('.').reduce((obj,k)=>obj?.[k],messages.en)||key;return Object.entries(vars).reduce((text,[k,v])=>text.replaceAll('{'+k+'}',String(v)),value); }
-export const locale = () => language === 'tr' ? 'tr-TR' : 'en-US';
+export const locale = () => language === 'tr' ? 'tr-TR' : language==='de'?'de-DE':'en-US';

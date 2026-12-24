@@ -17,6 +17,7 @@ vi.mock("fs", async (importOriginal) => {
 });
 
 import { loadConfig, type AccountConfig } from "../src/config.js";
+import * as fs from "fs";
 
 describe("loadConfig()", () => {
   const originalEnv = process.env;
@@ -32,7 +33,22 @@ describe("loadConfig()", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     process.env = originalEnv;
+  });
+  it('reloads environment credentials only for the matching saved record',()=>{
+    process.env.ACCOUNT_NAME='demo';
+    process.env.PASSWORD='secret';
+    process.env.SHARED_SECRET='fixture';
+    vi.mocked(fs.existsSync).mockReturnValueOnce(true);
+    vi.spyOn(fs,'readFileSync').mockReturnValueOnce(JSON.stringify({accounts:[
+      {name:'env-main',accountName:'demo',useEnvCredentials:true,games:[440]},
+      {name:'other',accountName:'another',useEnvCredentials:true,games:[440]}
+    ]}));
+    const [main,other]=loadConfig().accounts;
+    expect(main).toMatchObject({password:'secret',sharedSecret:'fixture'});
+    expect(other?.password).toBeUndefined();
+    expect(other?.sharedSecret).toBeUndefined();
   });
 
   it("starts a new installation with a full-library account and an interactive credential form", () => {
@@ -63,7 +79,8 @@ describe("loadConfig()", () => {
     const config = loadConfig();
     expect(config.accounts).toHaveLength(1);
     const account = config.accounts[0] as AccountConfig;
-    expect(account.name).toBe("testuser");
+    expect(account.name).toMatch(/^env-[a-f0-9]{32}$/);
+    expect(account.useEnvCredentials).toBe(true);
     expect(account.accountName).toBe("testuser");
     expect(account.password).toBe("testpass");
     expect(account.sharedSecret).toBe("secret123");
@@ -79,5 +96,16 @@ describe("loadConfig()", () => {
     expect(() => loadConfig()).toThrow(
       "Both ACCOUNT_NAME and PASSWORD are required, or omit both for QR login."
     );
+  });
+  it('isolates saved tokens and caches when switching environment accounts on the same data directory',()=>{
+    process.env.GAMES='440';
+    process.env.PASSWORD='demo';
+    process.env.ACCOUNT_NAME='first';
+    const first=loadConfig().accounts[0]!;
+    process.env.ACCOUNT_NAME='second';
+    const second=loadConfig().accounts[0]!;
+    expect(first.name).not.toBe(second.name);
+    process.env.ACCOUNT_NAME='FIRST';
+    expect(loadConfig().accounts[0]!.name).toBe(first.name);
   });
 });

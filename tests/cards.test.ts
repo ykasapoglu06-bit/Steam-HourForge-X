@@ -4,6 +4,17 @@ import { parseBadgePage, readCardQueue } from "../src/cards.js";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Steam badge parsing", () => {
+  it("preserves pagination on canonical redirects and discovers later pages", async () => {
+    const fetchMock=vi.fn()
+      .mockResolvedValueOnce(new Response('<div class="badges_sheet"></div><a class="pagelink" href="?p=2">2</a>'))
+      .mockResolvedValueOnce(new Response(null,{status:302,headers:{location:"/id/demo/badges/"}}))
+      .mockResolvedValueOnce(new Response('<div class="badges_sheet"></div><a class="pagelink" href="?p=3">3</a>'))
+      .mockResolvedValueOnce(new Response('<div class="badge_row extra"><a class="badge_row_overlay" href="/gamecards/620/"></a><div class="badge_title">A &amp; B<span>Level</span></div><span class="progress_info_bold">2 card drops remaining</span></div>'));
+    vi.stubGlobal('fetch',fetchMock);
+    const queue=await readCardQueue('76561198000000000',[]);
+    expect(fetchMock.mock.calls[2]![0].searchParams.get('p')).toBe('2');
+    expect(queue).toEqual([{appid:620,name:'A & B',remaining:2}]);
+  });
   it("finds remaining card drops and pagination while excluding foil badges", () => {
     const html = `<div class="badge_row is_link"><a class="badge_row_overlay" href="/profiles/1/gamecards/440/"></a><div class="badge_title">Team Fortress &amp; Friends<div>Level 1</div></div><span class="progress_info_bold">3 card drops remaining</span></div>
     <div class="badge_row is_link"><a class="badge_row_overlay" href="/profiles/1/gamecards/730/?border=1"></a><span class="progress_info_bold">2 card drops remaining</span></div>

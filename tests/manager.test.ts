@@ -1,12 +1,149 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SteamUser from 'steam-user';
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AccountManager } from "../src/manager.js";
 import { SteamAccount } from "../src/account.js";
 import { ConfigSchema } from "../src/config.js";
+import { tokenVault } from "../src/token-vault.js";
 const folders: string[]=[];
+it('gates game detection by the desktop Steam ID, including games already open at sign-in',async()=>{
+  const path=folder();
+  const config=ConfigSchema.parse({accounts:[{name:'one',games:[1]},{name:'two',games:[2]}],settings:{dataDirectory:path}});
+  const manager=new AccountManager(config,join(path,'config.json'));
+  manager.localGame(42,730);
+  const report=vi.spyOn(SteamUser.prototype,'gamesPlayed').mockImplementation(()=>{});
+  vi.spyOn(SteamUser.prototype,'setPersona').mockImplementation(()=>{});
+  for(const [i,account] of (manager as any).accounts.entries()){
+    account.client.steamID={getSteamID64:()=>String(76561197960265770n+BigInt(i))};
+    account.client.emit('loggedOn');
+  }
+  expect(manager.getStates()[0]).toMatchObject({status:'paused',pauseReason:'local',playingAppId:730});
+  expect(manager.getStates()[1]).toMatchObject({status:'farming',pauseReason:null});
+  expect(report).not.toHaveBeenCalledWith([1]);
+  manager.localGame(42,0);
+  expect(manager.getStates()[0]).toMatchObject({status:'farming',pauseReason:null});
+});
+it('guards migration by account, consent, sign-in state and active operations', async () => {
+  const path = folder(), file = join(path, 'config.json');
+  const config = ConfigSchema.parse({ accounts: [{ name: 'main', games: [440] }], settings: { dataDirectory: path } });
+  const manager = new AccountManager(config, file);
+  const change = () => manager.setTokenProtection('main', true, true);
+  expect(manager.tokenStorage('main')).toBe(process.platform === 'win32' ? 'available' : 'unsupported');
+  expect(() => manager.tokenStorage('../other')).toThrow('ACCOUNT_NOT_FOUND');
+  expect(() => manager.setTokenProtection('missing', true, true)).toThrow('ACCOUNT_NOT_FOUND');
+  expect(() => manager.setTokenProtection('main', true, false)).toThrow('TOKEN_CONFIRM_REQUIRED');
+  expect(() => manager.setTokenProtection('main', false, 'true' as any)).toThrow('TOKEN_CONFIRM_REQUIRED');
+  expect(() => manager.setTokenProtection('main', 'false' as any, true)).toThrow('INVALID_SETTINGS');
+  const state = manager.getStates()[0]!;
+  for (const busy of [{ samBusy: true }, { status: 'connecting' }, { status: 'reconnecting' }, { authPhase: 'guard' }]) {
+    Object.assign(state, busy);
+    expect(change).toThrow('REQUEST_BUSY');
+    Object.assign(state, { samBusy: false, status: 'offline', authPhase: 'idle' });
+  }
+  let release!: () => void;
+  vi.spyOn(SteamAccount.prototype, 'beginLogin').mockImplementation(() => new Promise<void>(resolve => release = resolve));
+  const login = manager.login('main', { method: 'qr' });
+  expect(change).toThrow('REQUEST_BUSY');
+  release();
+  await login;
+  const migrate = vi.spyOn(tokenVault, 'migrate').mockReturnValue('protected');
+  expect(change()).toBe('protected');
+  expect(migrate).toHaveBeenCalledWith(join(path, 'tokens', 'main.txt'), true, true);
+});
+
+it('isolates an unreadable login at startup and excludes all tokens from backups', async () => {
+  const path = folder(), file = join(path, 'config.json');
+  const config = ConfigSchema.parse({
+    accounts: [{ name: 'damaged', games: [440] }, { name: 'other', games: [620], enabled: false }],
+    settings: { dataDirectory: path },
+  });
+  mkdirSync(join(path, 'tokens'));
+  const protectedPath = join(path, 'tokens', 'damaged.txt');
+  const original = '{"format":"unsupported","data":"sealed-session"}';
+  writeFileSync(protectedPath, original);
+  writeFileSync(join(path, 'tokens', 'other.txt'), 'legacy-session');
+  const manager = new AccountManager(config, file);
+  const logOn = vi.spyOn(SteamUser.prototype, 'logOn').mockImplementation(() => {});
+  try {
+    await manager.startAll();
+    expect(manager.tokenStorage('damaged')).toBe('unavailable');
+    expect(manager.getStates()[0]).toMatchObject({status: 'error', authError: 'TOKEN_UNAVAILABLE'});
+    expect(logOn).not.toHaveBeenCalled();
+    expect(JSON.stringify([manager.backup(), manager.getStates()])).not.toMatch(/sealed-session|legacy-session/);
+    expect(readFileSync(protectedPath, 'utf8')).toBe(original);
+  } finally { await manager.stopAll(); }
+});
+
+it('rolls back a replacement login if the old protected entry cannot be opened', async () => {
+  const path = folder(), file = join(path, 'config.json');
+  const config = ConfigSchema.parse({
+    accounts: [{ name: 'main', accountName: 'old-login', enabled: false, games: [440] }],
+    settings: { dataDirectory: path },
+  });
+  const manager = new AccountManager(config, file);
+  const original = readFileSync(file, 'utf8');
+  vi.spyOn(SteamAccount.prototype, 'beginLogin').mockImplementation(async (method, credentials, commit) => {
+    commit!({ enabled: true, loginMethod: method, accountName: credentials?.accountName }, () => {
+      throw new Error('TOKEN_UNAVAILABLE');
+    });
+  });
+  await expect(manager.login('main', { method: 'credentials', accountName: 'new-login', password: 'private' }))
+    .rejects.toThrow('TOKEN_UNAVAILABLE');
+  expect(config.accounts[0]).toMatchObject({ accountName: 'old-login', enabled: false });
+  expect(readFileSync(file, 'utf8')).toBe(original);
+});
+it('keeps environment passwords and shared secrets out of every settings save',async()=>{
+  const path=folder(),file=join(path,'config.json');
+  const config=ConfigSchema.parse({accounts:[{name:'env-main',games:[440],useEnvCredentials:true,
+    accountName:'demo-login',password:'env-secret',sharedSecret:'env-shared'}],settings:{dataDirectory:join(path,'data')}});
+  const manager=new AccountManager(config,file);
+  await manager.control('env-main','pause');
+  const saved=JSON.parse(readFileSync(file,'utf8')).accounts[0];
+  expect(saved.password).toBeUndefined();
+  expect(saved.sharedSecret).toBeUndefined();
+  expect(saved.useEnvCredentials).toBe(true);
+  expect(JSON.stringify(manager.backup())).not.toContain('demo-login');
+  await manager.control('env-main','logout');
+  expect(JSON.parse(readFileSync(file,'utf8')).accounts[0].useEnvCredentials).toBeUndefined();
+});
+it('removes saved runtime history along with the local record',async()=>{
+  const path=folder(),file=join(path,'config.json');
+  const config=ConfigSchema.parse({accounts:[{name:'removed',games:['ALL']}],settings:{dataDirectory:join(path,'data')}});
+  const manager=new AccountManager(config,file);
+  const {readRuntime}=await import('../src/runtime-state.js');
+  await manager.control('removed','pause');
+  expect(readRuntime(config.settings.dataDirectory,'removed')?.manualPaused).toBe(true);
+  await manager.removeAccount('removed');
+  expect(readRuntime(config.settings.dataDirectory,'removed')).toBeNull();
+});
+it('does not lose a second account update while removal is pending',async()=>{
+  const path=folder(),file=join(path,'config.json');
+  const config=ConfigSchema.parse({accounts:[{name:'one',games:['ALL']},{name:'two',games:['ALL']}],settings:{dataDirectory:join(path,'data')}});
+  const manager=new AccountManager(config,file);
+  let finish!:()=>void;
+  vi.spyOn((manager as any).accounts[0],'logout').mockImplementation(()=>new Promise<void>(resolve=>finish=resolve));
+  const removing=manager.removeAccount('one');
+  await manager.control('two','pause');
+  await expect(manager.control('*','resume')).rejects.toThrow('REQUEST_BUSY');
+  finish();
+  await removing;
+  expect(JSON.parse(readFileSync(file,'utf8')).accounts).toEqual(config.accounts);
+  expect(config.accounts).toMatchObject([{name:'two',manualPaused:true}]);
+});
+it('keeps logout credentials cleared when another profile saves settings at the same time',async()=>{
+  const path=folder(),file=join(path,'config.json');
+  const config=ConfigSchema.parse({accounts:[{name:'one',games:['ALL'],password:'old',accountName:'user'},{name:'two',games:['ALL']}],settings:{dataDirectory:join(path,'data')}});
+  const manager=new AccountManager(config,file);
+  const logout=manager.control('one','logout');
+  await manager.control('two','cards');
+  await logout;
+  const saved=JSON.parse(readFileSync(file,'utf8'));
+  expect(saved.accounts[0].password).toBeUndefined();
+  expect(saved.accounts[0].accountName).toBeUndefined();
+  expect(saved.accounts[1].farmingMode).toBe('cards');
+});
 it('stops every account on app exit without deleting settings or saved entries',async()=>{
  const path=folder(),file=join(path,'config.json'),config=ConfigSchema.parse({accounts:[{name:'first',games:['ALL']},{name:'second',games:['ALL']}],settings:{dataDirectory:join(path,'data')}}),manager=new AccountManager(config,file);
  const accounts=(manager as any).accounts as SteamAccount[];
@@ -47,7 +184,10 @@ it('reserves usernames across simultaneous sign-ins on different cards',async()=
 });
 it('remembers that a previously disconnected account was enabled by a new sign-in',async()=>{
  const path=folder(),file=join(path,'config.json'),config=ConfigSchema.parse({accounts:[{name:'main',games:['ALL'],enabled:false}],settings:{dataDirectory:join(path,'data')}});
- const manager=new AccountManager(config,file);vi.spyOn(SteamAccount.prototype,'beginLogin').mockResolvedValue();
+ const manager=new AccountManager(config,file);
+ vi.spyOn(SteamAccount.prototype,'beginLogin').mockImplementation(async(method,credentials,commit)=>{
+   commit!({enabled:true,loginMethod:method,accountName:credentials?.accountName},()=>{});
+ });
  await manager.login('main',{method:'credentials',accountName:'user',password:'private-login-password'});
  const saved=readFileSync(file,'utf8');expect(JSON.parse(saved).accounts[0].enabled).toBe(true);expect(saved).not.toContain('private-login-password');
 });

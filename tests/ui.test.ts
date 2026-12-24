@@ -3,16 +3,96 @@ import { readFileSync } from "node:fs";
 // @ts-expect-error jsdom types are only used in this test.
 import { JSDOM } from "jsdom";
 let dom:any;
-it('opens all six views with three accounts and long names without missing controls',async()=>{
+it('uses selected-account details, refreshes on switch and displays recorded changes', async () => {
+  dom = new JSDOM(readFileSync(new URL('../ui/index.html',import.meta.url),'utf8'), {url:'http://127.0.0.1:17321'});
+  dom.window.scrollTo = () => {};
+  dom.window.HTMLDialogElement.prototype.showModal = function(){this.open=true;};
+  dom.window.HTMLDialogElement.prototype.close = function(){this.open=false;};
+  const accounts = ['first','second'].map(name => ({
+    name,label:name,status:'farming',connectedSince:1,mode:'hours',gamesPlaying:[],
+    priorityGames:[],rotationMinutes:30,libraryCount:1,nextGames:[],cardStatus:'waiting',
+    balancedRotation:name==='second'
+  }));
+  const poll:Function[]=[];
+  const seen:string[]=[];
+  const fetch=async(path:string,options:any)=>{
+    if(path==='/api/token-storage')return Response.json({storage:'available'});
+    if(options?.method==='POST')return Response.json({ok:true});
+    seen.push(path);
+    const params=new URL(path,'http://localhost').searchParams;
+    const selected=params.get('selected')||'first';
+    const revision=selected+'-1';
+    const detail=params.get('revision')===revision?undefined:{
+      library:[{appid:620,name:'Game '+selected,playtimeMinutes:95,playtimeDeltaMinutes:7,measuredAt:Date.now(),waitReason:'group',waitGroup:3}],
+      queue:[],cardQueue:[],achievements:{},manualGames:[],hourGoals:{}
+    };
+    return Response.json({accounts,selected,revision,detail,diskVersion:'2.7.0'});
+  };
+  for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,fetch,setInterval:(fn:Function)=>poll.push(fn)}))vi.stubGlobal(key,value);
+  vi.resetModules();
+  // @ts-expect-error browser module
+  await import('../ui/app.js');
+  const doc=dom.window.document, byId=(id:string)=>doc.getElementById(id);
+  await vi.waitFor(()=>expect(byId('accountCards').children.length).toBe(2));
+  expect(byId('versionBanner').hidden).toBe(false);
+  expect(byId('versionInfo').textContent).toContain('2.7.0');
+  await poll[0]();
+  expect(seen.at(-1)).toContain('revision=first-1');
+  doc.querySelector('[data-view="library"]').click();
+  doc.querySelector('[data-filter="all"]').click();
+  expect(byId('libraryGames').textContent).toContain('Game first');
+  expect(byId('libraryGames').textContent).toContain('3. grup');
+  expect(byId('libraryGames').textContent).toContain('+7 dk');
+  doc.querySelector('[data-account="second"]').click();
+  await vi.waitFor(()=>expect(byId('libraryGames').textContent).toContain('Game second'));
+  expect(byId('libraryGames').textContent).not.toContain('Game first');
+  expect(seen.at(-1)).toBe('/api/status?selected=second');
+  byId('settings').click();
+  expect(byId('balancedRotation').checked).toBe(true);
+  byId('settingsDialog').close();
+  doc.querySelector('[data-view="accounts"]').click();
+  doc.querySelector('[data-token="second"]').click();
+  await vi.waitFor(()=>expect(byId('tokenToggle').textContent).toBe('Oturumu koru'));
+});
+it('filters goals, displays remaining minutes and handles completed selections in both languages',async()=>{
+  dom=new JSDOM(readFileSync(new URL('../ui/index.html',import.meta.url),'utf8'),{url:'http://127.0.0.1:17321'});
+  dom.window.scrollTo=()=>{};
+  const account={name:'goals',label:'Games',status:'farming',mode:'fixed',connectedSince:123,
+    gamesPlaying:[],eligibleGameCount:2,priorityGames:[1],eligiblePriorityCount:0,queue:[],nextGames:[],
+    completedGoalIds:[1],hourGoals:{1:120,2:240},cardQueue:[],cardStatus:'waiting',
+    library:[{appid:1,name:'Finished',playtimeMinutes:120},{appid:2,name:'Pending',playtimeMinutes:150},{appid:3,name:'Other',playtimeMinutes:15}]};
+  const fetch=async()=>new Response(JSON.stringify({accounts:[account]}));
+  for(const [key,value] of Object.entries({window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,fetch,setInterval:()=>0}))vi.stubGlobal(key,value);
+  vi.resetModules();
+  // @ts-expect-error browser JavaScript module.
+  await import('../ui/app.js');
+  const $=(id:string)=>dom.window.document.getElementById(id);
+  const click=(selector:string)=>dom.window.document.querySelector(selector).click();
+  await vi.waitFor(()=>expect($('accountCards').children.length).toBe(1));
+  expect($('headline').textContent).toContain('hedef');
+  click('[data-view="library"]');
+  click('[data-filter="goals"]');
+  expect($('libraryDetails').open).toBe(true);
+  expect($('libraryGames').children).toHaveLength(2);
+  expect($('libraryGames').textContent).toContain('1 sa 30 dk kaldı');
+  expect($('libraryGames').querySelector('progress[value="150"]').max).toBe(240);
+  click('[data-filter="completed"]');
+  expect($('libraryGames').children).toHaveLength(1);
+  expect($('libraryGames').textContent).toContain('Finished');
+  click('[data-language="en"]');
+  click('[data-filter="goals"]');
+  expect($('libraryGames').textContent).toContain('1 h 30 min left');
+});
+it('opens all seven views with three accounts and long names without missing controls',async()=>{
  dom=new JSDOM(readFileSync(new URL('../ui/index.html',import.meta.url),'utf8'),{url:'http://127.0.0.1:17321'});dom.window.scrollTo=()=>{};
  dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false;};
  const accounts=Array.from({length:3},(_,i)=>({name:'demo-'+i,label:'Uzun hesap etiketi '+i,displayName:'A long display name with Türkçe İ ı '+i,status:'farming',connectedSince:Date.now(),steamId:'7656119800000000'+i,mode:'hours',gamesPlaying:[620],library:[{appid:620,name:'Long game title '+i,playtimeMinutes:120}],priorityGames:[620],rotationMinutes:30,cardQueue:[],cardStatus:'waiting',queue:[[620]],nextGames:[],manualGames:[],achievements:{}}));
- for(const [key,value]of Object.entries({window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,fetch:async()=>new Response(JSON.stringify({accounts,version:'2.5.0'})),setInterval:()=>0}))vi.stubGlobal(key,value);
+ for(const [key,value]of Object.entries({window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,fetch:async()=>new Response(JSON.stringify({accounts,version:'3.2.0'})),setInterval:()=>0}))vi.stubGlobal(key,value);
  vi.resetModules();
  // @ts-expect-error browser module is plain JavaScript.
  await import('../ui/app.js');const $=(id:string)=>dom.window.document.getElementById(id);
  await vi.waitFor(()=>expect($('accountCards').children.length).toBe(3));
- for(const view of ['activity','library','discover','queue','accounts','about']){
+ for(const view of ['activity','library','insights','discover','queue','accounts','about']){
   dom.window.document.querySelector(`[data-view="${view}"]`).click();expect($(view+'View').hidden).toBe(false);
   expect(dom.window.document.querySelector(`[data-view="${view}"]`).getAttribute('aria-current')).toBe('page');
  }
@@ -192,6 +272,10 @@ it("renders collapsed lists, priority selection, queue, achievements and sign-ou
   expect($('nextPreview').textContent).toContain('Team Fortress 2');
   dom.window.document.querySelector('[data-view="queue"]').click();expect($('queueView').hidden).toBe(false);
   expect($('fullQueue').querySelectorAll('details')).toHaveLength(2);
+  expect($('fullQueue').querySelectorAll('li')).toHaveLength(0);
+  const firstGroup=$('fullQueue').querySelector('details');
+  firstGroup.open=true;
+  await vi.waitFor(()=>expect(firstGroup.querySelector('li')?.textContent).toBe('CS2 ★'));
   $('profileInput').value='76561198000000000';$('profileForm').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));
   await vi.waitFor(()=>expect($('profileSummary').textContent).toContain('3'));
   expect($('profileDetails').open).toBe(false);expect($('profileGames').children).toHaveLength(0);
@@ -262,7 +346,7 @@ it('manages hour goals, shows account history and restores only a reviewed setti
  for(const [key,value]of Object.entries({window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,fetch:fetchMock,setInterval:()=>0}))vi.stubGlobal(key,value);vi.resetModules();
  // @ts-expect-error browser JavaScript module.
  await import('../ui/app.js');const $=(id:string)=>dom.window.document.getElementById(id);await vi.waitFor(()=>expect($('accountSelector').options.length).toBe(1));
- dom.window.document.querySelector('[data-view="library"]').click();$('libraryDetails').open=true;$('libraryDetails').dispatchEvent(new dom.window.Event('toggle'));$('libraryGames').querySelector('[data-goal="620"]').click();expect($('goalDialog').open).toBe(true);$('goalHours').value='10';$('goalForm').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));await vi.waitFor(()=>expect($('goalDialog').open).toBe(false));expect(calls[0]).toEqual({path:'/api/goal',body:{name:'demo',appid:620,minutes:600}});expect($('libraryGames').textContent).toContain('Hedef 10 sa');
+ dom.window.document.querySelector('[data-view="library"]').click();$('libraryDetails').open=true;$('libraryDetails').dispatchEvent(new dom.window.Event('toggle'));$('libraryGames').querySelector('[data-goal="620"]').click();expect($('goalDialog').open).toBe(true);$('goalHours').value='10';$('goalDaily').value='45';$('goalDaily').dispatchEvent(new dom.window.Event('input'));expect($('estimate').textContent).toContain('45 dk');$('goalForm').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));await vi.waitFor(()=>expect($('goalDialog').open).toBe(false));expect(calls[0]).toEqual({path:'/api/goal',body:{name:'demo',appid:620,minutes:600,dailyMinutes:45}});expect($('libraryGames').textContent).toContain('Hedef 10 sa');
  dom.window.document.querySelector('[data-view="accounts"]').click();dom.window.document.querySelector('[data-go="health"]').click();expect($('healthView').hidden).toBe(false);expect($('hero').hidden).toBe(true);expect($('healthEvents').textContent).toContain('Sen duraklattın');dom.window.document.querySelector('#healthView [data-go="accounts"]').click();
  Object.defineProperty($('importBackup'),'files',{configurable:true,value:[{size:100,text:async()=>JSON.stringify(backup)}]});$('importBackup').dispatchEvent(new dom.window.Event('change'));await vi.waitFor(()=>expect($('backupDialog').open).toBe(true));expect(calls.some(c=>c.path==='/api/backup-restore')).toBe(false);expect($('backupPreview').textContent).toContain('Restored');$('restoreBackup').click();await vi.waitFor(()=>expect($('backupDialog').open).toBe(false));expect(calls.find(c=>c.path==='/api/backup-restore').body).toEqual({backup,confirmed:true});expect($('backupStatus').textContent).toContain('geri yüklendi');
 });

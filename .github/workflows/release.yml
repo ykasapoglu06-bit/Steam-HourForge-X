@@ -1,0 +1,24 @@
+name: Prepare release files
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.1
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run package:windows -- release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hourforge-release
+          path: release/
+          if-no-files-found: error

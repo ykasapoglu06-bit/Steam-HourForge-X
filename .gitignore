@@ -4,8 +4,7 @@ data/
 SteamData/
 *.tgz
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
 *.log
 npm-debug.log*
@@ -15,7 +14,12 @@ config.json
 .runtime/
 config.json.tmp
 native/sam/HourForge.Achievements.exe
+/Start.exe
+/Microsoft.Web.WebView2.*.dll
+/WebView2Loader.dll
+/WebView2-LICENSE.txt
 artifacts/
 work/
 outputs/
 *.zip
+*.lnk

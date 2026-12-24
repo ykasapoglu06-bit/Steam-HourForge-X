@@ -1,5 +1,14 @@
-import { expect, it } from "vitest";
-import { parseProfile } from "../src/profiles.js";
+import { expect, it, vi } from "vitest";
+import { parseProfile, resolveProfile } from "../src/profiles.js";
+it("accepts a direct XML profile ID and rejects nested IDs", async()=>{
+  vi.stubGlobal('fetch',vi.fn()
+    .mockResolvedValueOnce(new Response('<?xml version="1.0"?><profile><steamID64>76561198000000000</steamID64></profile>'))
+    .mockResolvedValueOnce(new Response('<profile><group><steamID64>76561198000000000</steamID64></group></profile>')));
+  try {
+    await expect(resolveProfile('demo')).resolves.toBe('76561198000000000');
+    await expect(resolveProfile('demo')).rejects.toThrow('PROFILE_UNAVAILABLE');
+  } finally {vi.unstubAllGlobals();}
+});
 it("accepts Steam IDs, vanity names and Steam profile links", () => {
   expect(parseProfile("76561198000000000")).toEqual({ steamId: "76561198000000000" });
   expect(parseProfile("https://steamcommunity.com/profiles/76561198000000000/")).toEqual({ steamId: "76561198000000000" });

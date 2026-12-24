@@ -1,7 +1,86 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
 import { startDashboard } from "../src/dashboard.js";
+import { readFileSync } from "node:fs";
 let server: Server;
+it('serves desktop modules and validates pace and origin on desktop actions',async()=>{
+  const setGoal=vi.fn(),applyProfile=vi.fn();
+  server=await startDashboard({getStates:()=>[],setGoal,applyProfile} as any,0);
+  const url='http://127.0.0.1:'+(server.address() as any).port;
+  for(const asset of ['/desktop.js','/de.js','/labels.js','/desktop.css'])expect((await fetch(url+asset)).ok).toBe(true);
+  const post=(route:string,data:object,origin=url)=>fetch(url+'/api/'+route,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({name:'demo',...data})});
+  for(const dailyMinutes of [-1,0,1.5,1441,'5'])expect((await post('goal',{appid:1,minutes:123,dailyMinutes})).status).toBe(400);
+  expect((await post('goal',{appid:1,minutes:123,dailyMinutes:45})).status).toBe(200);
+  expect(setGoal).toHaveBeenCalledExactlyOnceWith('demo',1,123,45);
+  expect((await post('work-profile',{profile:'save'},'https://example.com')).status).toBe(403);
+  expect((await post('work-profile',{profile:'save'})).status).toBe(200);
+  expect(applyProfile).toHaveBeenCalledExactlyOnceWith('demo','save');
+});
+it('requires a local, confirmed boolean to change Windows session protection', async () => {
+  const tokenStorage = vi.fn(() => 'available');
+  const setTokenProtection = vi.fn(() => 'protected');
+  server = await startDashboard({getStates:()=>[], tokenStorage, setTokenProtection} as any, 0);
+  const url = 'http://127.0.0.1:' + (server.address() as any).port;
+  const post = (values:object, origin=url) => fetch(url+'/api/token-storage', {
+    method:'POST', headers:{Origin:origin,'Content-Type':'application/json'},
+    body:JSON.stringify({name:'demo',...values})
+  });
+  expect(await (await post({})).json()).toEqual({storage:'available'});
+  expect((await post({enabled:true})).status).toBe(400);
+  expect((await post({enabled:'false',confirmed:true})).status).toBe(400);
+  expect((await post({enabled:true,confirmed:true},'https://example.com')).status).toBe(403);
+  expect(setTokenProtection).not.toHaveBeenCalled();
+  expect(await (await post({enabled:true,confirmed:true})).json()).toEqual({storage:'protected'});
+  expect(setTokenProtection).toHaveBeenCalledExactlyOnceWith('demo',true,true);
+});
+it('keeps the dashboard, both translations and status version aligned with the package',async()=>{
+  server=await startDashboard({getStates:()=>[]} as any,0);
+  const url=`http://127.0.0.1:${(server.address() as any).port}`;
+  const {version}=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'));
+  expect(await (await fetch(url+'/api/status')).json()).toMatchObject({version,diskVersion:version});
+  expect(await (await fetch(url+'/app.js')).text()).toContain(`APP_VERSION='${version}'`);
+  expect(await (await fetch(url+'/')).text()).toContain(`Steam HourForge X ${version}`);
+  const translations=await (await fetch(url+'/i18n.js')).text();
+  expect(translations).toContain(`Version ${version}`);
+  expect(translations).toContain(`Sürüm ${version}`);
+});
+it('accepts large backup envelopes and bounds oversized files',async()=>{
+  const previewBackup=vi.fn().mockReturnValue({accounts:[]});
+  server=await startDashboard({getStates:()=>[],previewBackup} as any,0);
+  const url=`http://127.0.0.1:${(server.address() as any).port}`;
+  const post=(bytes:number)=>fetch(url+'/api/backup-preview',{method:'POST',headers:{Origin:url,'Content-Type':'application/json'},body:JSON.stringify({backup:'x'.repeat(bytes)})});
+  expect((await post(8*1024*1024)).status).toBe(200);
+  expect((await post(8*1024*1024+128)).status).toBe(413);
+  expect(previewBackup).toHaveBeenCalledOnce();
+});
+it('rejects an unfinished control request if shutdown starts before the body is complete',async()=>{
+  const {request}=await import('node:http');
+  const control=vi.fn();
+  server=await startDashboard({getStates:()=>[],control} as any,0,vi.fn());
+  const url=`http://127.0.0.1:${(server.address() as any).port}`;
+  const headers={Origin:url,'Content-Type':'application/json'};
+  const started=new Promise<void>(resolve=>server.once('request',()=>resolve()));
+  let complete!:()=>void;
+  const result=new Promise<number|undefined>((resolve,reject)=>{
+    const req=request(url+'/api/control',{method:'POST',headers},res=>{res.resume();resolve(res.statusCode);});
+    req.on('error',reject);req.write('{"name":"example",');
+    complete=()=>req.end('"action":"pause"}');
+  });
+  await started;
+  expect((await fetch(url+'/api/shutdown',{method:'POST',headers,body:'{"confirmed":true}'})).status).toBe(202);
+  complete();
+  expect(await result).toBe(503);
+  expect(control).not.toHaveBeenCalled();
+});
+it('accepts only the JSON media type, including optional parameters',async()=>{
+  const addAccount=vi.fn().mockReturnValue('new');
+  server=await startDashboard({getStates:()=>[],addAccount} as any,0);
+  const url=`http://127.0.0.1:${(server.address() as any).port}`;
+  const post=(type:string)=>fetch(url+'/api/accounts',{method:'POST',headers:{Origin:url,'Content-Type':type},body:'{"label":"Example"}'});
+  expect((await post('application/json-other')).status).toBe(403);
+  expect((await post('Application/JSON; charset=UTF-8')).status).toBe(201);
+  expect(addAccount).toHaveBeenCalledOnce();
+});
 it('requires local confirmed shutdown, rejects new work and calls shutdown once',async()=>{
  const quit=vi.fn(),control=vi.fn();server=await startDashboard({getStates:()=>[],control} as any,0,quit);
  const url=`http://127.0.0.1:${(server.address() as any).port}`;

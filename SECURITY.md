@@ -4,6 +4,8 @@ English · [Türkçe](#türkçe)
 
 ## English
 
+New environment-based profiles receive separate local IDs. Keep the matching environment variables available for future sign-ins. Signing out or signing in manually removes that association. Upgrading does not rewrite previously saved passwords or logs. Treat old configuration files, logs and backups as private. Local IDs are stable, and labels and game lists can identify you.
+
 The dashboard binds to `127.0.0.1` by default. Do not expose it through port forwarding or a public reverse proxy. The optional Docker container binds internally to all interfaces, while the example Compose file publishes only to host loopback.
 
 Control endpoints require the dashboard's exact local Origin and JSON content type. Account names used for newly created profiles are generated internally. Public profile input is restricted to Steam profiles; redirects carrying Steam cookies are restricted to the Steam Community origin. Avatar URLs are restricted to Steam-owned image hosts. The status API omits passwords, shared secrets, cookies and refresh tokens.
@@ -17,6 +19,8 @@ External account-service buttons open only the selected profile's public SteamID
 If reporting a security issue, do not post tokens, full account configuration or unredacted logs publicly. Use GitHub’s private vulnerability reporting button in the Security tab if it is available. Otherwise, ask the maintainer for a private reporting channel without publishing exploit details or credentials.
 
 ## Türkçe
+
+Ortam değişkenleriyle kurulan yeni profiller ayrı yerel kimlik alır. Sonraki girişler için ilgili ortam değişkenlerini koru. Profilden çıkış veya panelden yeni giriş bu bağlantıyı kaldırır. Güncelleme önceden yazılmış şifreleri ve günlükleri değiştirmez. Eski yapılandırma, günlük ve yedek dosyalarını gizli tut. Yerel kimlikler sabittir. Etiketler ve oyun listeleri seni tanımlayabilir.
 
 Panel varsayılan olarak `127.0.0.1` üzerinde çalışır. Port yönlendirmesi veya herkese açık ters vekille erişime açma. İsteğe bağlı Docker kapsayıcısı kendi içinde tüm arayüzlere bağlanır; örnek Compose dosyası portu ana makinenin yalnızca yerel arayüzünde yayımlar.
 

@@ -1,4 +1,4 @@
-// Steam HourForge X adapter for the unmodified SAM.API 7.0.37 library.
+// Steam HourForge X adapter for the unmodified SAM.API 7.0.41 library.
 // SAM.API copyright Rick (gibbed); see sam/LICENSE.txt.
 using System;
 using System.Collections.Generic;

@@ -25,7 +25,7 @@ export async function runSam(request:SamRequest):Promise<SamResult>{
   const folder=fileURLToPath(new URL('../native/sam/',import.meta.url));
   try{
     const hash=createHash('sha256').update(readFileSync(folder+'SAM.API.dll')).digest('hex');
-    if(hash!=='26e596ec9618716f2dba81d187af821dde15e97acbd2d4c9d3847b2b5cfb104f')throw Error();
+    if(hash!=='e4db6f021bca727323afd810443e82128367bcfa9e48d656fe401c8fd2b8b41a')throw Error();
   }catch{throw new Error('SAM_UNAVAILABLE');}
   return new Promise((resolve,reject)=>{
     const child=execFile(folder+'HourForge.Achievements.exe',[],{cwd:folder,windowsHide:true,timeout:65_000,maxBuffer:4_000_000,encoding:'utf8'},(error,stdout)=>{

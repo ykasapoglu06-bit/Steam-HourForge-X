@@ -1,7 +1,18 @@
 import { describe, it, expect } from "vitest";
-import { AccountSchema, ConfigSchema } from "../src/config.js";
+import { AccountPreferencesSchema, AccountSchema, ConfigSchema } from "../src/config.js";
 
 describe("AccountSchema", () => {
+  it("keeps legacy rotation by default and accepts only explicit boolean preferences", () => {
+    const config = ConfigSchema.parse({ accounts: [
+      {name: "old", games: ["ALL"]}, {name: "new", games: ["ALL"], balancedRotation: true}
+    ] });
+    expect(config.accounts.map(a => a.balancedRotation)).toEqual([false, true]);
+    const old = {label: "Old", rotationMinutes: 30, priorityGames: []};
+    expect(AccountPreferencesSchema.parse(old)).toEqual(old);
+    expect(AccountPreferencesSchema.parse({...old, balancedRotation: false}).balancedRotation).toBe(false);
+    expect(() => AccountPreferencesSchema.parse({...old, balancedRotation: "false"})).toThrow();
+  });
+
   it("accepts valid credentials account", () => {
     const result = AccountSchema.parse({
       name: "main",
@@ -23,9 +34,12 @@ describe("AccountSchema", () => {
     expect(result.password).toBeUndefined();
   });
 
-  it("rejects more than 32 games", () => {
-    const games = Array.from({ length: 33 }, (_, i) => i + 1);
-    expect(() => AccountSchema.parse({ name: "t", games })).toThrow();
+  it("separates saved AppID lists from per-group priorities", () => {
+    const games = Array.from({ length: 5000 }, (_, i) => i + 1);
+    expect(AccountSchema.parse({ name: "t", games }).games).toEqual(games);
+    expect(() => AccountSchema.parse({ name: "t", games: [...games, 5001] })).toThrow();
+    expect(() => AccountSchema.parse({ name: "t", games: [...games.slice(0,32), "ALL"] })).toThrow();
+    expect(() => AccountSchema.parse({ name: "t", games, priorityGames: games.slice(0,33) })).toThrow();
   });
 
   it("rejects empty games list", () => {
@@ -55,6 +69,12 @@ describe("AccountSchema", () => {
 });
 
 describe("ConfigSchema", () => {
+  it('rejects unsafe local filenames and case aliases of the same record',()=>{
+    for (const name of ['../outside','sub\\folder','bad:name','*','NUL','COM1','trailing.']) {
+      expect(()=>AccountSchema.parse({name,games:[440]})).toThrow();
+    }
+    expect(()=>ConfigSchema.parse({accounts:[{name:'first',games:[440]},{name:'FIRST',games:[730]}]})).toThrow();
+  });
   it("applies default settings", () => {
     const config = ConfigSchema.parse({
       accounts: [{ name: "t", games: [440] }],
@@ -97,8 +117,8 @@ describe("ConfigSchema", () => {
     expect(() =>
       ConfigSchema.parse({
         accounts: [
-          { name: "main", accountName: "alden", password: "p1", games: [440] },
-          { name: "alt", accountName: "ALDEN", password: "p2", games: [730] },
+          { name: "main", accountName: "fixtureuser", password: "p1", games: [440] },
+          { name: "alt", accountName: "FIXTUREUSER", password: "p2", games: [730] },
         ],
       }),
     ).toThrow(/is configured more than once/);

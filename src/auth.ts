@@ -1,10 +1,10 @@
 import { LoginSession, EAuthTokenPlatformType, EAuthSessionGuardType } from "steam-session";
 import SteamTotp from "steam-totp";
 import qrcode from "qrcode-terminal";
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
-import { dirname, join } from "path";
+import { join } from "path";
 import type { AccountConfig } from "./config.js";
 import { log } from "./logger.js";
+import { tokenVault } from "./token-vault.js";
 
 const LOGIN_TIMEOUT_MS = 120_000;
 
@@ -14,6 +14,10 @@ export interface AuthResult {
 }
 
 export interface AuthOptions {
+  // A replacement sign-in is committed by the caller after identity checks.
+  interactive?: boolean;
+  // Reuse the account's preflight read, including a known empty slot.
+  savedToken?: AuthResult | null;
   onQR?: (url: string) => void | Promise<void>;
   signal?: AbortSignal;
   onGuard?: (challenge: AuthChallenge, submit: (code: string) => Promise<void>) => void;
@@ -26,7 +30,7 @@ export function loginError(err:unknown):string {
   if(code===84)return 'AUTH_RATE_LIMIT';
   if(code===65||code===88)return 'AUTH_GUARD_INVALID';
   const message=err instanceof Error?err.message:'';
-  return ['LOGIN_CANCELLED','AUTH_TIMEOUT','AUTH_EXPIRED'].includes(message)?message:'AUTH_UNAVAILABLE';
+  return ['LOGIN_CANCELLED','AUTH_TIMEOUT','AUTH_EXPIRED','TOKEN_UNAVAILABLE'].includes(message)?message:'AUTH_UNAVAILABLE';
 }
 
 export class QRLoginTimeoutError extends Error {
@@ -44,7 +48,9 @@ export async function authenticate(
 ): Promise<AuthResult> {
   const tokenPath = join(dataDir, "tokens", `${account.name}.txt`);
 
-  const saved = readSavedToken(tokenPath);
+  options.signal?.throwIfAborted();
+  const saved = options.interactive ? null
+    : options.savedToken === undefined ? readSavedToken(tokenPath) : options.savedToken;
   if (saved) {
     log.debug({ account: account.name }, "Using saved refresh token");
     return saved;
@@ -53,20 +59,21 @@ export async function authenticate(
   if (account.loginMethod === "credentials" && account.accountName && account.password) {
     log.info({ account: account.name }, "Authenticating with credentials");
     const result = await loginWithCredentials(account, options);
-    persistToken(tokenPath, result.refreshToken, result.accountName);
+    options.signal?.throwIfAborted();
+    if(!options.interactive)persistToken(tokenPath, result.refreshToken, result.accountName);
     return result;
   }
 
   log.info({ account: account.name }, "Authenticating with QR code");
   const result = await loginWithQR(account.name, qrLoginTimeoutMs, options);
-  persistToken(tokenPath, result.refreshToken, result.accountName);
+  options.signal?.throwIfAborted();
+  if(!options.interactive)persistToken(tokenPath, result.refreshToken, result.accountName);
   return result;
 }
 
 export function clearSavedToken(accountName: string, dataDir: string): void {
   const tokenPath = join(dataDir, "tokens", `${accountName}.txt`);
-  if (!existsSync(tokenPath)) return;
-  writeFileSync(tokenPath, "", "utf-8");
+  tokenVault.clear(tokenPath);
   log.debug({ account: accountName }, "Cleared saved refresh token");
 }
 
@@ -134,35 +141,21 @@ async function loginWithQR(accountName: string, timeoutMs: number, options: Auth
     throw new Error("Failed to retrieve QR code challenge URL from Steam");
   }
 
-  console.log(`\n  Scan this QR code with your Steam mobile app (account: ${accountName}):\n`);
-  qrcode.generate(startResult.qrChallengeUrl, { small: true });
+  // The Windows shortcut redirects stdout to a log file.
+  if (process.stdout.isTTY) {
+    console.log(`\n  Scan this QR code with your Steam mobile app (account: ${accountName}):\n`);
+    qrcode.generate(startResult.qrChallengeUrl, { small: true });
+  }
   try { await options.onQR?.(startResult.qrChallengeUrl); }
   catch (err) { session.cancelLoginAttempt(); throw err; }
   },()=>new QRLoginTimeoutError(timeoutMs));
 }
 
 export function readSavedToken(tokenPath: string): AuthResult | null {
-  if (!existsSync(tokenPath)) return null;
-  const raw = readFileSync(tokenPath, "utf-8").trim();
-  if (!raw) return null;
-
-  try {
-    const data = JSON.parse(raw);
-    if (data.refreshToken) {
-      return {
-        refreshToken: data.refreshToken,
-        accountName: data.accountName,
-      };
-    }
-  } catch {
-    // Legacy plain text format fallback
-  }
-
-  return { refreshToken: raw };
+  return tokenVault.read(tokenPath);
 }
 
 export function persistToken(tokenPath: string, token: string, accountName?: string): void {
-  mkdirSync(dirname(tokenPath), { recursive: true });
-  writeFileSync(tokenPath, JSON.stringify({ refreshToken: token, accountName }), "utf-8");
+  tokenVault.save(tokenPath, { refreshToken: token, accountName });
   log.debug("Refresh token saved");
 }

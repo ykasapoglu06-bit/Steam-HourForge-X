@@ -1,8 +1,10 @@
-import { load } from "cheerio";
+import { DomUtils, parseDocument } from "htmlparser2";
 export function parseAchievements(html: string): { unlocked: number; total: number } {
-  const $ = load(html);
-  $('script,style').remove();
-  const text = $.root().text().replace(/\s+/g, ' ');
+  const document = parseDocument(html);
+  for (const el of DomUtils.findAll(el => el.name === 'script' || el.name === 'style', document)) {
+    DomUtils.removeElement(el);
+  }
+  const text = DomUtils.textContent(document).replace(/\s+/g, ' ');
   const match = text.match(/Achievements:\s*([\d,]+)\s*\/\s*([\d,]+)/i) ?? text.match(/([\d,]+)\s*\/\s*([\d,]+)\s+achievements unlocked/i);
   if (match) {
     const unlocked = Number(match[1]!.replaceAll(',', ''));

@@ -1,8 +1,14 @@
 {
   "name": "steam-hourforge-x",
-  "version": "2.5.0",
-  "description": "A local Steam playtime and card dashboard with priorities, multiple accounts and bilingual controls",
-  "author": "Steam HourForge X contributors",
+  "version": "3.2.0",
+  "description": "Steam HourForge X Desktop Edition with goals, multi-account profiles, library insights and card queues",
+  "author": "Joseph-06 (https://github.com/ykasapoglu06-bit)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ykasapoglu06-bit/Steam-HourForge-X.git"
+  },
+  "bugs": "https://github.com/ykasapoglu06-bit/Steam-HourForge-X/issues",
+  "homepage": "https://github.com/ykasapoglu06-bit/Steam-HourForge-X#readme",
   "license": "MIT",
   "type": "module",
   "main": "dist/index.js",
@@ -10,7 +16,7 @@
     "steam-hourforge-x": "./dist/index.js"
   },
   "engines": {
-    "node": ">=22.13.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "dev": "tsx watch --exclude data --exclude dist src/index.ts",
@@ -18,8 +24,11 @@
     "start": "node dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
+    "benchmark:desktop": "node scripts/check-themes.cjs --benchmark",
+    "check:themes": "node scripts/check-themes.cjs",
     "build:native": "node scripts/build-native.cjs",
-    "package:source": "node scripts/package-source.cjs"
+    "package:source": "node scripts/package-source.cjs",
+    "package:windows": "node scripts/package-windows.cjs"
   },
   "keywords": [
     "steam",
@@ -28,10 +37,10 @@
     "playtime"
   ],
   "dependencies": {
-    "cheerio": "^1.2.0",
-    "dotenv": "^16.4.5",
-    "pino": "^9.0.0",
-    "pino-pretty": "^11.0.0",
+    "dotenv": "^18.0.10",
+    "htmlparser2": "^12.0.0",
+    "pino": "^10.4.0",
+    "pino-pretty": "^13.2.0",
     "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0",
     "steam-session": "^1.7.0",
@@ -44,15 +53,15 @@
     "protobufjs": "^7.6.6"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
     "@types/qrcode-terminal": "^0.12.2",
     "@types/steam-totp": "^2.1.0",
     "@types/steam-user": "^5.1.1",
-    "jsdom": "^31.0.1",
-    "tsx": "^4.0.0",
-    "typescript": "^5.6.0",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.0"
+    "jsdom": "^31.3.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

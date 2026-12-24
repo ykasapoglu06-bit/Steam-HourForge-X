@@ -1,5 +1,131 @@
 # Changelog / Değişiklikler
 
+## 3.2.0 · Desktop Edition
+
+### English
+
+**Windows x64** · Download the `steam-hourforge-x-3.2.0-win-x64.zip` asset, extract it into a separate folder and open **Start.exe**. The portable build includes Node.js. It requires the Microsoft Edge WebView2 Runtime. The launcher is unsigned. Quit older instances from the app or system tray before starting.
+
+- Large libraries and profile results now show 60 games per page. The queue renders up to 40 groups at once. Pick a range directly or search by title or AppID to jump to a matching group.
+- Reused library indexes reduce repeated work while typing or refreshing. A 5,000-game test with 31 priorities now creates 40 group rows on the first page of 4,969 groups.
+- **About → Why 32 games?** links to the [independent ArchiSteamFarm source](https://github.com/JustArchiNET/ArchiSteamFarm/blob/6706b43dd2315a80d2bd03169a75400803c8443f/ArchiSteamFarm/Steam/Integration/ArchiHandler.cs#L53-L56). This is a per-account group limit. We could not confirm the number in public Valve documentation.
+- Upgrading from 2.5.0 also brings the desktop window, mini panel, eight appearance options, local bookmarks, goal planning and clearer startup diagnostics.
+
+[Steam Subscriber Agreement, section 4](https://store.steampowered.com/subscriber_agreement/?l=english#4) prohibits automation that fakes playtime. Valve may restrict or terminate accounts. This is an independent project.
+
+### Türkçe
+
+**Windows x64** · `steam-hourforge-x-3.2.0-win-x64.zip` dosyasını indir, ayrı bir klasöre çıkar ve **Start.exe** ile aç. Node.js pakete dahildir. Microsoft Edge WebView2 Runtime gerekir. Başlatıcı imzasızdır. Eski sürümü önce uygulamadan veya sistem tepsisinden kapat.
+
+- Kütüphane ve profil sonuçları sayfa başına 60 oyun, tam sıralama ise en fazla 40 grup gösterir. Aralık seçebilir, oyun adı veya AppID ile arayıp ilgili grubu açabilirsin.
+- Arama ve yenileme sırasında aynı veriler yeniden işlenmez. 5.000 oyun ve 31 öncelikle yapılan testte 4.969 grubun ilk sayfası için yalnızca 40 satır oluşturuldu.
+- **Hakkında → Neden 32 oyun?** bölümüne [ArchiSteamFarm kaynak kodu](https://github.com/JustArchiNET/ArchiSteamFarm/blob/6706b43dd2315a80d2bd03169a75400803c8443f/ArchiSteamFarm/Steam/Integration/ArchiHandler.cs#L53-L56) eklendi. Bu sınır hesap başına bir grup için geçerlidir. Sayıyı Valve’ın herkese açık belgelerinde doğrulayamadık.
+- 2.5.0 sürümünden gelenler için masaüstü penceresi, mini panel, sekiz görünüm, Listem, hedef planlama ve daha açıklayıcı açılış uyarıları da bu sürüme dahil.
+
+[Steam Abonelik Sözleşmesi’nin 4. bölümü](https://store.steampowered.com/subscriber_agreement/?l=english#4) oyun süresini yapay olarak artıran otomasyonu yasaklar. Valve hesapları kısıtlayabilir veya kapatabilir. Bu bağımsız bir projedir.
+
+## 3.1.0 · Desktop Edition
+
+### English
+
+- Fixed low-contrast cards, controls and profile links in light and custom themes. Preview eight appearance choices, follow Windows, use compact spacing or reduce motion.
+- Save up to 5,000 titles in **My list** per account on this device. Browse waiting games, inspect group capacity and find a game by name or AppID.
+- Explicit numeric game lists now support 5,000 IDs. Each report and set of priorities stays capped at 32 games per account.
+- Fixed an intermittent launcher crash when the local server exited during shutdown.
+
+Steam prohibits automating fake playtime and may restrict or terminate accounts under [section 4 of the Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/?l=english#4).
+
+### Türkçe
+
+- Açık ve özel temalarda kartların, düğmelerin ve profil bağlantılarının okunabilirliği düzeltildi. Sekiz görünüm, sistem temasını izleme, kompakt düzen ve hareket azaltma seçenekleri eklendi.
+- **Listem** ile cihazda hesap başına 5.000 oyun saklayabilirsin. Bekleyenleri filtrele, grup doluluğunu gör ve oyun adı ya da AppID ile sırada ara.
+- Sayısal oyun listeleri 5.000 kimliğe kadar kabul ediliyor. Tek bildirimde ve yıldızlı seçimlerde hesap başına 32 sınırı korunuyor.
+- Kapanışta yerel sunucunun çıkış kodu okunurken bazen oluşan başlatıcı hatası giderildi.
+
+[Steam Abonelik Sözleşmesi’nin 4. bölümü](https://store.steampowered.com/subscriber_agreement/?l=turkish#4) oyun süresini yapay olarak artıran otomasyonu yasaklar. Hesaplar kısıtlanabilir veya kapatılabilir.
+
+## 3.0.1 · Desktop Edition
+
+### English
+
+The launcher distinguishes a running copy of HourForge from another program using local port 17321. When Windows allows it, the warning shows the program name and process ID. Close a recognized conflicting program yourself, then choose **Retry**. If unsure, choose **Cancel**. No other app is stopped. Permission and configuration failures now have separate messages.
+
+Download `steam-hourforge-x-3.0.1-win-x64.zip`, extract the whole archive and open **Start.exe**. This unsigned Windows x64 build includes Node.js. Microsoft Edge WebView2 Runtime is required.
+
+### Türkçe
+
+Başlatıcı, açık kalan HourForge ile 17321 numaralı bağlantı noktasını kullanan başka bir programı ayırt eder. Windows izin verirse uyarıda program adı ve işlem numarası görünür. Tanıdığınız bir programsa çalışmanızı kaydedip kapatın ve **Yeniden Dene** seçeneğini kullanın. Emin değilseniz **İptal** seçeneğini kullanın. Başlatıcı başka programları kapatmaz. İzin ve ayar hataları ayrı mesajlarla açıklanır.
+
+`steam-hourforge-x-3.0.1-win-x64.zip` dosyasını tamamen çıkarıp **Start.exe** dosyasını açın. İmzasız Windows x64 paketi Node.js içerir. Microsoft Edge WebView2 Runtime gerekir.
+
+## 3.0.0 · Steam HourForge X — Desktop Edition
+
+### English
+
+**Windows x64** — Download `steam-hourforge-x-3.0.0-win-x64.zip`, extract it fully and open **Start.exe**. Node.js 26.15.1 is bundled. Windows needs the Microsoft Edge WebView2 Runtime. The executable is unsigned. Quit older versions before opening this one. Keep a private copy of your existing folder before upgrading.
+
+- Native desktop window, tray controls and always-on-top mini panel.
+- Dark, light, OLED and custom colors. English, Turkish and German.
+- Drag-and-drop library order, keyboard controls, one-click profiles and a custom slot per account.
+- Automatic pause for the matching active Steam account. Manual pauses take priority.
+- Library insights, animated goals and daily planning by duration or finish date.
+- Goal, disconnection and card queue notifications.
+
+The offline HTML demo only simulates hour targets. Steam controls actual playtime and card eligibility. The source ZIP is for developers. Verify downloads with the matching SHA-256 file.
+
+### Türkçe
+
+**Windows x64** — `steam-hourforge-x-3.0.0-win-x64.zip` dosyasını tamamen çıkar ve logolu **Start.exe** dosyasını aç. Node.js 26.15.1 pakete dahildir. Microsoft Edge WebView2 Runtime gerekir. Başlatıcı imzasızdır. Önce eski sürümü kapat ve mevcut klasörünün özel bir yedeğini al.
+
+- Masaüstü penceresi, sistem tepsisi ve üstte kalan mini panel.
+- Koyu, açık, OLED ve özel renkler. Türkçe, İngilizce ve Almanca.
+- Sürükle bırak ve klavyeyle sıralama, tek tıkla profiller ve hesap başına bir özel profil.
+- Steam’de oyun açıldığında eşleşen hesabı duraklatma. Elle verilen duraklatma korunur.
+- Kütüphane analizi, hareketli hedef göstergeleri, günlük süre veya tarihle planlama.
+- Hedef, bağlantı ve kart sırası bildirimleri.
+
+Çevrimdışı HTML demosu yalnızca saat hedeflerini örnekler. Gerçek oyun süresi ve kart haklarını Steam belirler. Kaynak ZIP’i geliştirme içindir. İndirdiğin dosyayı yanındaki SHA-256 özetiyle doğrulayabilirsin.
+
+## 2.6.0 · Steam HourForge X
+
+### English
+
+- Extract the Windows x64 ZIP and open **Start.exe**. Node.js 26.15.1 and the app are included. The source launcher can optionally install a verified local runtime.
+- Choose balanced rotation per account. See why games wait and how many minutes Steam recorded between fresh readings.
+- Load only the selected library when its details change. See both the running version and the version on disk.
+- Optionally protect a saved session with your Windows profile. You can reverse this from Accounts.
+- Includes the fixes and offline demo from 2.5.1. Keep local data private when upgrading. The Windows launcher is unsigned.
+
+### Türkçe
+
+- Windows x64 ZIP’ini klasöre çıkar ve **Start.exe** dosyasını aç. Node.js 26.15.1 pakete dahildir. Kaynak sürümün başlatıcısı da onayınla doğrulanmış Node.js’i yerel olarak kurabilir.
+- Hesap bazında dengeli sırayı seç. Her oyunun bekleme nedenini ve Steam’in son iki güncel okumada bildirdiği dakika farkını gör.
+- Yalnızca seçili hesabın değişen ayrıntılarını al. Çalışan sürümle diskteki sürümü ayrı gör.
+- İstersen kayıtlı oturumu Windows profiline bağla. Hesaplar bölümünden bu işlemi geri alabilirsin.
+- 2.5.1 düzeltmeleri ve çevrimdışı demo dahildir. Güncellerken kişisel verilerini paylaşma. Windows başlatıcısı imzasızdır.
+
+## 2.5.1 (local build / yerel sürüm)
+
+### English
+
+- Resume reporting immediately after a short pause. Rotate at the scheduled minute and suspend the clock during disconnection, selected-only mode and active card play.
+- Keep the previous session and rotation progress if replacement credentials fail or a QR attempt expires. Prevent concurrent account saves from reviving a removed record or restoring credentials after logout.
+- Use separate local IDs for new environment-based accounts. Keep environment passwords, shared secrets and redirected QR codes out of generated settings and logs. Existing manual configuration files are unchanged.
+- Preview backup scope, goal count, pinned games, pause and group duration. Restore legacy IDs without copying login names into new backups. Reject conflicting local IDs or labels before saving.
+- Try the offline hour goal example in `docs/demo.html`. Include both MIT notices in the source and Docker distributions.
+- Add progress bars, remaining time and two goal filters. Build the rotation once per update and render queue lists when expanded.
+- Preserve page numbers across badge redirects. Replace Cheerio with htmlparser2 for the Steam page readers. The Node version range now reflects the requirements of the locked test dependencies.
+
+### Türkçe
+
+- Kısa duraklatma sonrası oyunları hemen yeniden bildir. Grupları seçilen dakikada değiştir. Bağlantı koptuğunda, yalnız seçili oyunlar çalışırken ve kart sırası etkinken grup süresini koru.
+- Yeni şifre reddedildiğinde veya QR süresi dolduğunda önceki oturumu ve grup ilerlemesini koru. Eşzamanlı hesap kayıtlarının kaldırılan bir hesabı veya temizlenen giriş bilgilerini geri getirmesini önle.
+- Ortam değişkenleriyle oluşturulan hesaplara ayrı yerel kimlikler ver. Ortam şifresini ve ortak anahtarı oluşturulan yapılandırmaya, QR kodunu yönlendirilmiş günlüklere yazma. Mevcut elle düzenlenmiş dosyalar değişmez.
+- Geri yüklemeden önce oyun kapsamını, hedef ve yıldız sayılarını, duraklatma tercihini ve grup süresini göster. Eski kayıtların giriş adlarını yeni yedeklerde yerel kimlik olarak kullanma. Çakışan kimlik ve etiketleri kaydetmeden önce reddet.
+- `docs/demo.html` ile çevrimdışı saat hedefi örneğini dene. Kaynak paketine ve Docker imajına iki MIT bildirimini de ekle.
+- İlerleme çubukları, kalan süre ve iki hedef filtresi ekle. Grup sırasını her güncellemede bir kez hesapla. Oyun listesini grup açıldığında oluştur.
+- Rozet yönlendirmelerinde sayfa numarasını koru. Steam sayfalarını htmlparser2 ile oku. Node sürüm aralığını kilitli test bağımlılıklarıyla uyumlu hale getir.
+
 
 ## v2.5.0
 

@@ -1,5 +1,90 @@
 # Release verification
 
+## 3.2.0 · Large library benchmark
+
+On Windows, run `npm run build` and `npm run benchmark:desktop`. The harness creates isolated synthetic data with 5,001 library entries, one completed goal, 5,000 eligible games and 31 priorities. The last matching title must open group 4,969. Only 40 group rows and 60 game cards are mounted on their respective first pages. Real accounts and Steam requests are excluded.
+
+| WebView2, same PC | 3.1.0 | 3.2.0 |
+| --- | ---: | ---: |
+| Queue rows on first page | 4,969 | 40 |
+| Open queue | 204.7 ms | 13.4 ms |
+| Repeat unchanged queue view | 8.9 ms | 1.0 ms |
+| Queue search, warm index | 0.8 ms | 0.3 ms |
+| Open library | 40.3 ms | 15.1 ms |
+| Library search, warm index | 8.0 ms | 0.5 ms |
+
+These are medians of three independent runs per version in an isolated WebView2 window. Each repeated operation uses 11 timed samples after one warm-up. The same harness measured 3.1.0 before the new row-count assertion. Timings cover event handling and synchronous layout through a forced height read. They exclude network, initial data fetch, painting and composition. These are local observations, not a performance guarantee.
+
+Run `npm test` to cover last-page navigation, keyboard focus on a matching group, unchanged polls, shorter lists after refresh, all-page filtering and the [source explanation](desktop-asf.png). The [sample queue](desktop-large-queue.png) shows page 125 of 125.
+
+## 3.1.0 · Themes and queues
+
+After `npm run build` on Windows, run `npm test`, `npm run check:themes` and `npm run check:themes -- --narrow`. The last two run isolated WebView2 samples with 65 eligible games. Each checks visible text on solid backgrounds across seven views and the theme dialog, including five identical foreground/background color pairs and compact mode. Inspect the captured images as well. The calculation excludes disabled elements, images, gradients and most browser-native controls. It is not a complete accessibility audit.
+
+Run `node scripts/check-startup.cjs` and repeat `Start.exe --check` and `Start.exe --check-webview` to check shutdown and startup. No Steam accounts are required for these checks. The list test adds a 33rd local bookmark without a network mutation. A separate test verifies a 5,000-ID configuration backup. The mock client receives at most 32 games at once.
+
+## 3.0.1 · Startup diagnostics
+
+Run `npm test` for the real busy-port and retry test. On Windows, run `npm run build` and `node scripts/check-startup.cjs` to verify the listener identity, older launcher detection and fallback messages. The native test holds a temporary loopback socket and verifies that no connection is made to it. If Windows restricts local WMI queries, the app still warns about the occupied port without a program name.
+
+## 3.0.0 · Desktop Edition
+
+Run `npm ci --ignore-scripts`, `npm test`, `npm run build` and `npm audit`. Package with the official Windows x64 Node.js 26.15.1 distribution using `npm run package:windows -- path/to/new/output`. Extract the resulting Windows ZIP to a new writable folder and check each command’s exit code.
+
+| Command | Expected result |
+| --- | --- |
+| `Start.exe --check` | A loopback server starts on a free port and shuts down. |
+| `Start.exe --check-webview` | The actual Windows WebView2 loads and renders the panel with no accounts. |
+| `Start.exe --check-demo` | Two simulated accounts render dashboard, analysis, library and compact views. Captures go to `.runtime/sample-*.png`. |
+| `Start.bat --check` | The portable launcher starts the bundled runtime without npm. |
+
+Checks bypass user config and Steam. The real application binds only to 127.0.0.1 on port 17321. Use a separate folder for checks. Keep the personal `data` directory, tokens, logs, `.env` and `config.json` out of release files. WebView2 SDK 1.0.4443.33 is hash-checked by the build. The installed WebView2 runtime is maintained by Microsoft.
+
+Açılış kontrolleri, kullanıcı hesapları ve Steam bağlantısı olmadan ayrı bir yerel bağlantı noktasında çalışır. Gerçek giriş, oyun bildirimi, kart düşmesi ve bildirimlerin Windows tarafından gösterilmesi ayrıca canlı oturum gerektirir. Çalışan eski sürümü tamamen kapatmadan normal başlatıcıyı açma.
+
+## 2.6.0 · Windows x64
+
+Run `npm ci`, `npm test`, `npm run build` and `node scripts/benchmark-status.mjs` in a clean checkout. Use the official Windows x64 distribution of Node.js 26.15.1 for packaging. Run `npm run package:windows -- path/to/new/output`. A matching v-prefixed tag runs the same packaging job and stores the results as a workflow artifact for review. The workflow has read-only repository access.
+
+Temiz bir klasörde testleri ve derlemeyi çalıştır. Windows x64 paketi için resmi Node.js 26.15.1 dağıtımını kullan. GitHub iş akışı sürüm etiketini denetler ve inceleme için dosya üretir. Herkese açık sürüm oluşturmaz.
+
+| 20 accounts × 2,000 games / 20 hesap × 2.000 oyun | JSON bytes / Bayt | Median / Ortanca |
+| --- | ---: | ---: |
+| Full response / Tam yanıt | 6,715,846 | 33.09 ms |
+| First request / İlk istek | 366,995 | 3.79 ms |
+| Unchanged / Değişiklik yok | 32,806 | 1.72 ms |
+
+Windows x64, Node 26.15.1, synthetic libraries. Median of 11 local HTTP requests after warm-up through JSON decoding. Excludes browser rendering and Steam latency.
+
+Örnek kütüphanelerle ısınma sonrası 11 yerel HTTP isteğinin ortancası ölçüldü. JSON okuma dahil. Tarayıcı çizimi ve Steam gecikmesi kapsam dışı.
+
+**Smoke test** — Extract the Windows ZIP into a new writable directory. Without global Node.js, run `Start.exe --check` while port 17321 is free. The command starts the local dashboard and skips opening a browser. Check the version and quit the test instance from the dashboard. For the source ZIP, run `Start.bat` to build before launching. The runtime downloader is optional and checks the expected SHA-256 before extraction.
+
+**Açılış kontrolü** — Windows ZIP’ini yeni bir klasöre çıkar. 17321 bağlantı noktası boşken `Start.exe --check` ile paneli tarayıcı açmadan çalıştır. Sürümü kontrol edip test uygulamasını panelden kapat. Kaynak ZIP’inde ilk kurulum için `Start.bat` dosyasını aç.
+
+## 2.5.1 local candidate / yerel aday
+
+Test the packaged source in a fresh directory. Run `npm ci`, `npm test`, `npm run build` and `npm audit`. Use simulated Steam sessions and isolated temporary data. Do not point the test instance at an existing account directory.
+
+Kaynak paketini ayrı bir klasörde `npm ci`, `npm test`, `npm run build` ve `npm audit` ile doğrula. Örnek Steam oturumları ve geçici veriler kullan. Test sunucusunu mevcut hesapların bulunduğu klasöre bağlama.
+
+### Queue timing / Sıra hesaplama süresi
+
+Windows, Node 26.13.1. Median of five runs after warm-up, in milliseconds. The comparison starts at group index 7 and checks the complete ordered queue against commit `7c5277b`. Each fixture uses consecutive IDs from 1 and pins the last IDs. This measures queue construction only.
+
+Windows üzerinde Node 26.13.1 ile ısınma turundan sonraki beş ölçümün ortancası alındı. Oyun numaraları 1'den başlıyor ve son oyunlar sabitleniyor. Grup indeksi 7'den itibaren oluşturulan sıraların tamamı `7c5277b` ile birebir karşılaştırıldı. Ölçüm yalnızca sıra oluşturmayı kapsıyor.
+
+| Games / Oyun | Pinned / Sabit | Groups / Grup | 2.5.0 (ms) | 2.5.1 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 5,000 | 4 | 179 | 25.43 | 0.30 |
+| 2,000 | 31 | 1,969 | 218.01 | 0.40 |
+
+The desktop browser check used a local test server with three sample games. It covered the progress indicators and the completed-goal filter. No real sign-ins, achievement writes or physical mobile devices were used.
+
+Masaüstü tarayıcı kontrolünde ayrı bir yerel sunucuda üç örnek oyun kullanıldı. İlerleme çubukları ve tamamlanan hedefler filtresi kontrol edildi. Gerçek hesapla giriş, başarım yazma ve fiziksel mobil cihaz testi yapılmadı.
+
+## 2.3.0
+
 Version 2.3.0 added Steam persona photos and names, Steam profile links, external profile shortcuts and a bilingual About page.
 
 Run automated checks:

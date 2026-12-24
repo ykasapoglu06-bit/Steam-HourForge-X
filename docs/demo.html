@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Steam HourForge X 3.2 · Hour goals demo</title>
+  <style>
+    :root {color-scheme:dark; --ink:#edf5fc; --muted:#a8bacd; --blue:#58d5ff; --mint:#8cd8b8}
+    * {box-sizing:border-box}
+    body {margin:0; background:#081422; color:var(--ink); font:16px/1.5 system-ui,sans-serif}
+    main {max-width:930px; margin:auto; padding:clamp(16px,4vw,44px)}
+    header,.line,footer {display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap}
+    header {border-bottom:1px solid #2b4359; padding-bottom:18px; margin-bottom:36px}
+    header strong {font-size:19px}
+    b,output {color:var(--blue)}
+    button {font:inherit; padding:8px 16px; min-height:44px; border-radius:9px; background:#19344c; color:var(--ink); border:1px solid #446685; cursor:pointer}
+    button:hover {border-color:var(--blue)}
+    :focus-visible {outline:3px solid var(--blue); outline-offset:4px}
+    h1 {font-size:clamp(26px,4vw,40px); line-height:1.16; margin:0}
+    p,footer,small {color:var(--muted)}
+    p {margin:12px 0 24px; max-width:68ch}
+    section {border-radius:16px; background:#102336; padding:clamp(15px,3vw,26px)}
+    input {width:100%; margin:10px 0 0; height:36px; accent-color:var(--blue); cursor:pointer}
+    output {font-size:20px; font-weight:700}
+    #summary {margin:28px 0 12px; font-weight:600}
+    article {display:grid; grid-template-columns:1.2fr 1fr 1fr; align-items:center; gap:18px; margin:10px 0; padding:16px 22px; background:#102336; border-radius:12px}
+    small {display:block; font-size:14px}
+    article span {text-align:right; color:var(--blue)}
+    .done span {color:var(--mint)}
+    progress {width:100%; height:12px; accent-color:var(--blue)}
+    .done progress {accent-color:var(--mint)}
+    footer {font-size:14px; margin-top:26px}
+    @media (max-width:650px) {
+      article {grid-template-columns:1fr auto; gap:8px; padding:14px}
+      progress {grid-column:1/-1; grid-row:2}
+      article span {font-size:14px}
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header><strong>Steam HourForge <b>X</b> 3.2 · Demo</strong><button id="language" type="button">Türkçe</button></header>
+    <h1 id="heading">Hour goals</h1>
+    <p id="intro"></p>
+    <section>
+      <div class="line"><label id="label" for="minutes"></label><output id="elapsed" for="minutes"></output></div>
+      <input id="minutes" type="range" min="0" max="90" step="5" value="0">
+    </section>
+    <div role="status" id="summary"></div>
+    <div id="games"></div>
+    <footer><span id="note"></span><button id="reset" type="button"></button></footer>
+    <noscript>Enable JavaScript to try the demo. / Demoyu denemek için JavaScript'i etkinleştir.</noscript>
+  </main>
+  <script>
+    // Synthetic minutes only. The demo never contacts the app or Steam.
+    const games = [
+      ['Portal 2', 150, 240],
+      ['Team Fortress 2', 255, 300],
+      ['Counter-Strike 2', 125, 120]
+    ];
+    const byId = id => document.getElementById(id);
+    let tr = navigator.language.startsWith('tr');
+    function duration(minutes) {
+      const hours = Math.floor(minutes / 60);
+      const rest = minutes % 60;
+      return [hours && hours + (tr ? ' sa' : ' h'), (rest || !hours) && rest + (tr ? ' dk' : ' min')].filter(Boolean).join(' ');
+    }
+    function render() {
+      document.documentElement.lang = tr ? 'tr' : 'en';
+      byId('language').textContent = tr ? 'English' : 'Türkçe';
+      byId('language').lang = tr ? 'en' : 'tr';
+      byId('heading').textContent = tr ? 'Saat hedefleri' : 'Hour goals';
+      byId('intro').textContent = tr
+        ? 'Örnek oyunları aynı anda çalıştırdığında sıranın nasıl değiştiğini görmek için süreyi ilerlet. Önceden oynadığın süre de sayılır. Hedefe ulaşan oyun sıradan çıkar.'
+        : 'Move the slider to see how the queue changes when games run together. Previous playtime counts. Each game leaves the queue when it reaches its goal.';
+      byId('label').textContent = tr ? 'Örnek oturum süresi' : 'Simulated session length';
+      byId('note').textContent = tr ? 'Çevrimdışı örnek · Steam hesabına bağlanmaz.' : 'Offline example · No Steam connection.';
+      byId('reset').textContent = tr ? 'Sıfırla' : 'Reset';
+      const delta = Number(byId('minutes').value);
+      byId('elapsed').textContent = duration(delta);
+      byId('minutes').setAttribute('aria-valuetext', duration(delta));
+      let active = 0;
+      const rows = games.map(([name, previous, target]) => {
+        const played = Math.max(previous, Math.min(previous + delta, target));
+        const left = target - played;
+        if (left > 0) active++;
+        const row = document.createElement('article');
+        if (left <= 0) row.className = 'done';
+        const title = document.createElement('strong');
+        title.textContent = name;
+        const info = document.createElement('small');
+        info.textContent = duration(played) + ' / ' + duration(target);
+        title.append(info);
+        const meter = document.createElement('progress');
+        meter.setAttribute('aria-label', name);
+        meter.max = target;
+        meter.value = Math.min(played, target);
+        const state = document.createElement('span');
+        state.textContent = left > 0 ? duration(left) + (tr ? ' kaldı' : ' left') : (tr ? '✓ Hedefe ulaştı' : '✓ Goal reached');
+        row.append(title, meter, state);
+        return row;
+      });
+      byId('games').replaceChildren(...rows);
+      byId('summary').textContent = active + (tr ? ' aktif  ·  ' : ' active  ·  ') + (games.length - active) + (tr ? ' tamamlandı' : ' complete');
+    }
+    byId('language').onclick = () => { tr = !tr; render(); };
+    byId('minutes').oninput = render;
+    byId('reset').onclick = () => { byId('minutes').value = '0'; render(); };
+    render();
+  </script>
+</body>
+</html>

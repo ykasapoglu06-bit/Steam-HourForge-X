@@ -4,7 +4,7 @@ English · [Türkçe](#türkçe)
 
 ## English
 
-Use Node.js 22.13 or newer. Run `npm ci`, `npm test`, then `npm run build`.
+Use Node.js 22.22.2+ (22.x), 24.15+ (24.x) or 26+. Run `npm ci`, `npm test`, then `npm run build`.
 
 Windows builds also compile the x86 SAM adapter using the .NET Framework C# compiler. The unmodified SAM.API DLL and its original license are included under `native/sam/`. Linux builds support the dashboard and farming but skip the Windows-only adapter.
 
@@ -16,7 +16,7 @@ Before sharing, run `npm run package:source -- /absolute/path/to/a/new-directory
 
 ## Türkçe
 
-Node.js 22.13 veya daha yeni bir sürüm kullan. Sırasıyla `npm ci`, `npm test` ve `npm run build` çalıştır.
+Node.js 22.22.2+ (22.x), 24.15+ (24.x) veya 26+ kullan. Sırasıyla `npm ci`, `npm test` ve `npm run build` çalıştır.
 
 Windows derlemesi, .NET Framework C# derleyicisiyle x86 SAM bağdaştırıcısını da oluşturur. Değiştirilmemiş SAM.API DLL ve orijinal lisansı `native/sam/` altında bulunur. Linux derlemesi paneli ve saat/kart işlemlerini destekler; Windows'a özel bağdaştırıcıyı atlar.
 
