@@ -203,12 +203,12 @@ Temiz bir kaynak paketi oluştur:
 npm run package:source -- /absolute/path/to/a/new-output-directory
 ```
 
-Paket SHA-256 kaynak manifesti içerir; yerel yapılandırmayı, oturumları, günlükleri, bağımlılıkları ve isteğe bağlı özel çalışma ortamını dışarıda bırakır. SAM.API kendi lisansıyla pakete dahildir; yardımcı EXE, C# kaynağından derlenir.
+Paket SHA-256 kaynak manifesti içerir; yerel yapılandırmayı, oturumları, günlükleri, bağımlılıkları ve isteğe bağlı özel çalışma ortamını dışarıda bırakır. Dahil edilen bileşenlerin lisansları [üçüncü taraf bildirimlerinde](THIRD_PARTY_NOTICES.md) yer alır. Yardımcı programlar C# kaynak kodundan derlenir.
 
 ## Proje sahibi ve lisans
 
 **Joseph-06** · [GitHub](https://github.com/ykasapoglu06-bit) · [Steam: yuu55uuf](https://steamcommunity.com/id/yuu55uuf/)
 
-Joseph-06 tarafından yapılan özgün katkılar [MIT lisansı](LICENSE) kapsamındadır. Dağıtılan kopyalara [üçüncü taraf bildirimlerini](THIRD_PARTY_NOTICES.md) de ekle. SAM.API, Rick (gibbed) tarafından geliştirilmiştir ve kendi lisansını korur. Steam, oyun görselleri ve hizmet logoları ilgili sahiplerine aittir. Steam HourForge X, Valve ve Steam'den bağımsızdır.
+Joseph-06 tarafından yapılan özgün katkılar [MIT lisansı](LICENSE) kapsamındadır. Dağıtılan kopyalara [üçüncü taraf bildirimlerini](THIRD_PARTY_NOTICES.md) de ekle. Steam, oyun görselleri ve hizmet logoları ilgili sahiplerine aittir. Steam HourForge X, Valve ve Steam'den bağımsızdır.
 
 Proje işine yaradıysa GitHub yıldızı vererek daha sonra kolayca bulabilirsin. Tekrar edilebilen hata bildirimleri ve belge düzeltmeleri de katkıdır.

@@ -3,7 +3,7 @@ import { t, language, setLanguage, locale } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 
-const APP_VERSION='3.2.0';
+const APP_VERSION='3.2.1';
 let versionMismatch=false;
 function showVersionError(){
   versionMismatch=true;

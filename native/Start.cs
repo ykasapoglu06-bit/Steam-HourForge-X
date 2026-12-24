@@ -13,8 +13,8 @@ using Timer=System.Windows.Forms.Timer;
 [assembly:System.Reflection.AssemblyTitle("Steam HourForge X - Desktop Edition")]
 [assembly:System.Reflection.AssemblyProduct("Steam HourForge X")]
 [assembly:System.Reflection.AssemblyCompany("Joseph-06")]
-[assembly:System.Reflection.AssemblyVersion("3.2.0.0")]
-[assembly:System.Reflection.AssemblyFileVersion("3.2.0.0")]
+[assembly:System.Reflection.AssemblyVersion("3.2.1.0")]
+[assembly:System.Reflection.AssemblyFileVersion("3.2.1.0")]
 
 // Inspect only local listeners for the failed bind. Never send an HTTP request
 // to an unknown app or display its path, arguments or account data.
@@ -121,6 +121,15 @@ internal sealed class Start : Form {
     static EventWaitHandle wake;
     readonly WebView2 web=new WebView2();
     readonly NotifyIcon tray=new NotifyIcon();
+    readonly Icon windowIcon, trayIcon;
+    internal static Icon LoadAppIcon(string root, Size size){
+        // Read the requested DPI frame without relying on Explorer's cached icon.
+        try{return new Icon(Path.Combine(root,"ui","steam-hourforge-x.ico"),size);}
+        catch(IOException){}
+        catch(UnauthorizedAccessException){}
+        catch(ArgumentException){}
+        return Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+    }
     Process server;
     readonly Timer timer=new Timer{Interval=1500};
     readonly TaskCompletionSource<bool> loaded=new TaskCompletionSource<bool>();
@@ -152,7 +161,11 @@ internal sealed class Start : Form {
         MessageBox.Show(e.Message,TitleText,MessageBoxButtons.OK,MessageBoxIcon.Warning);
     }
     Start(){
-        Text=TitleText;Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Text=TitleText;
+        windowIcon=LoadAppIcon(Root,SystemInformation.IconSize);
+        trayIcon=LoadAppIcon(Root,SystemInformation.SmallIconSize);
+        ShowIcon=true;
+        Icon=windowIcon;
         AutoScaleMode=AutoScaleMode.Dpi; BackColor=Color.FromArgb(12,18,30);
         StartPosition=FormStartPosition.CenterScreen;
         var screen=Screen.PrimaryScreen.WorkingArea;
@@ -168,7 +181,7 @@ internal sealed class Start : Form {
                 if(!tip){tray.ShowBalloonTip(2300,Text,"Arka planda çalışıyor · Running in the tray",ToolTipIcon.Info);tip=true;}
             }else Shutdown();
         };
-        tray.Icon=Icon;tray.Text="Steam HourForge X";tray.DoubleClick+=(s,e)=>Restore(false);
+        tray.Icon=trayIcon;tray.Text="Steam HourForge X";tray.DoubleClick+=(s,e)=>Restore(false);
         var menu=new ContextMenuStrip();
         menu.Items.Add("Aç / Open",null,(s,e)=>Restore(false));
         menu.Items.Add("Mini panel",null,(s,e)=>Restore(true));
@@ -329,5 +342,9 @@ internal sealed class Start : Form {
     protected override void Dispose(bool disposing){
         if(disposing){timer.Dispose();tray.Dispose();if(server!=null)server.Dispose();}
         base.Dispose(disposing);
+        if(disposing){
+            if(windowIcon!=null)windowIcon.Dispose();
+            if(trayIcon!=null)trayIcon.Dispose();
+        }
     }
 }

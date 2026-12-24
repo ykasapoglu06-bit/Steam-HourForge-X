@@ -203,12 +203,12 @@ Create a clean source package with:
 npm run package:source -- /absolute/path/to/a/new-output-directory
 ```
 
-It includes a SHA-256 source manifest and excludes local configuration, sessions, logs, dependencies and the optional private runtime. The bundled SAM.API library and its original license are included; the helper EXE is built from C# source.
+It includes a SHA-256 source manifest and excludes local configuration, sessions, logs, dependencies and the optional private runtime. See [third-party notices](THIRD_PARTY_NOTICES.md) for the included components and their licenses. The helper executables are built from C# source.
 
 ## Project owner and license
 
 **Joseph-06** · [GitHub](https://github.com/ykasapoglu06-bit) · [Steam: yuu55uuf](https://steamcommunity.com/id/yuu55uuf/)
 
-Original contributions by Joseph-06 are covered by the [MIT license](LICENSE). Keep the [third-party notices](THIRD_PARTY_NOTICES.md) with distributed copies. SAM.API is by Rick (gibbed) and retains its original license. Steam, game artwork and service marks belong to their respective owners. Steam HourForge X is independent of Valve and Steam.
+Original contributions by Joseph-06 are covered by the [MIT license](LICENSE). Keep the [third-party notices](THIRD_PARTY_NOTICES.md) with distributed copies. Steam, game artwork and service marks belong to their respective owners. Steam HourForge X is independent of Valve and Steam.
 
 If this project helps you, a GitHub star makes it easier to find again. Reproducible bug reports and documentation improvements are welcome.

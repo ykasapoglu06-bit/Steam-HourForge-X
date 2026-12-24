@@ -4,6 +4,16 @@ import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 // @ts-expect-error UI module is plain browser JavaScript.
 import { messages } from "../ui/i18n.js";
+it("keeps the project license and third-party notices separate in all three languages",()=>{
+  for (const language of ['tr','en','de']) {
+    const credit=messages[language].aboutCredits;
+    expect(credit).toContain('Joseph-06');
+    expect(credit).toContain('MIT');
+    expect(credit).toContain('THIRD_PARTY_NOTICES.md');
+    expect(credit).not.toContain('SAM.API');
+  }
+});
+
 it("provides three languages for every visible static label",()=>{
   const {document}=new JSDOM(readFileSync(new URL('../ui/index.html',import.meta.url),'utf8')).window;
   for(const attr of ['data-i18n','data-placeholder','data-aria'])for(const el of document.querySelectorAll(`[${attr}]`)){

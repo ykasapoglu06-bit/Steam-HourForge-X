@@ -1,5 +1,17 @@
 # Changelog / Değişiklikler
 
+## 3.2.1 · Desktop Edition
+
+### English
+
+- Restored the logo in File Explorer, desktop shortcuts, the window title bar, the taskbar and the notification area. Windows can select from 15 icon sizes.
+- Simplified the project license text in all three languages. The original library licenses remain in the distribution.
+
+### Türkçe
+
+- Dosya Gezgini, masaüstü kısayolları, pencere başlığı, görev çubuğu ve bildirim alanında görünmeyen logo düzeltildi. Windows artık 15 simge boyutu arasından seçim yapabiliyor.
+- Proje lisansı metni üç dilde sadeleştirildi. Kullanılan kütüphanelerin özgün lisansları pakette korunuyor.
+
 ## 3.2.0 · Desktop Edition
 
 ### English
