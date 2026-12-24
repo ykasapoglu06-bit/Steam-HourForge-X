@@ -4,7 +4,7 @@
 
 **Steam oyunlarına saat hedefi koy, kalan kart haklarını takip et ve hesaplarını bilgisayarından yönet.**
 
-Türkçe · [English](README.md)
+Türkçe · [English](README.md) · [Steam HourForge X sitesi ve demo](https://ykasapoglu06-bit.github.io/Steam-HourForge-X/)
 
 [![Build and test](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml/badge.svg)](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/ykasapoglu06-bit/Steam-HourForge-X)](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest)

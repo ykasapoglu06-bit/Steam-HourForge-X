@@ -4,7 +4,7 @@
 
 **Set Steam playtime goals, track eligible card drops and manage multiple accounts on your PC.**
 
-English · [Türkçe](README.tr.md)
+English · [Türkçe](README.tr.md) · [Steam HourForge X website and demo](https://ykasapoglu06-bit.github.io/Steam-HourForge-X/en/)
 
 [![Build and test](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml/badge.svg)](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/ykasapoglu06-bit/Steam-HourForge-X)](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest)
