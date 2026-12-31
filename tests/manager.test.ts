@@ -8,6 +8,22 @@ import { SteamAccount } from "../src/account.js";
 import { ConfigSchema } from "../src/config.js";
 import { tokenVault } from "../src/token-vault.js";
 const folders: string[]=[];
+it('only starts enabled profiles and respects a paused profile on Windows sign-in', async()=>{
+  const path=folder();
+  const config=ConfigSchema.parse({accounts:[
+    {name:'active',games:[100],enabled:true},
+    {name:'disconnected',games:[200],enabled:false},
+    {name:'paused',games:[300],enabled:true,manualPaused:true}
+  ],settings:{dataDirectory:path}});
+  const started:string[]=[];
+  vi.spyOn(SteamAccount.prototype,'start').mockImplementation(async function(this:SteamAccount){
+    started.push(this.getState().name);
+  });
+  const manager=new AccountManager(config,join(path,'config.json'));
+  await manager.startAll();
+  expect(started).toEqual(['active','paused']);
+  expect(manager.getStates()[2]).toMatchObject({isPaused:true,manualPaused:true});
+});
 it('gates game detection by the desktop Steam ID, including games already open at sign-in',async()=>{
   const path=folder();
   const config=ConfigSchema.parse({accounts:[{name:'one',games:[1]},{name:'two',games:[2]}],settings:{dataDirectory:path}});
@@ -210,6 +226,27 @@ it('blocks removing an account during an achievement operation',async()=>{
 beforeEach(()=>{vi.spyOn(SteamUser.prototype,'getPersonas').mockResolvedValue({personas:{}});});
 function folder(){const path=mkdtempSync(join(tmpdir(),'hourloom-test-'));folders.push(path);return path;}
 afterEach(()=>{vi.restoreAllMocks();for(const path of folders.splice(0))rmSync(path,{recursive:true,force:true});});
+
+it("staggers desktop launches and cancels remaining slots on shutdown or stop",async()=>{
+  vi.useFakeTimers();
+  try{
+    const path=folder(),started:string[]=[];
+    vi.spyOn(SteamAccount.prototype,'start').mockImplementation(async function(this:SteamAccount){started.push(this.getState().name);});
+    vi.spyOn(SteamAccount.prototype,'stop').mockResolvedValue();
+    const config=ConfigSchema.parse({accounts:['one','two','three','four'].map(name=>({name,games:['ALL'],enabled:true})),settings:{dataDirectory:join(path,'data')}});
+    const manager=new AccountManager(config,join(path,'config.json'));
+    await manager.startAll(1800);
+    expect(started).toEqual(['one']);
+    await manager.control('three','stop');
+    await vi.advanceTimersByTimeAsync(1799);
+    expect(started).toEqual(['one']);
+    await vi.advanceTimersByTimeAsync(1801);
+    expect(started).toEqual(['one','two']);
+    await manager.stopAll();
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(started).toEqual(['one','two']);
+  }finally{vi.useRealTimers();}
+});
 
 it("starts other accounts while one account is waiting for QR approval", async()=>{
   const path=folder();const started:string[]=[];let release!:()=>void;

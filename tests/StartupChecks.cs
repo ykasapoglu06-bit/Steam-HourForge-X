@@ -74,10 +74,35 @@ internal static class StartupChecks {
         using(var associated=Icon.ExtractAssociatedIcon(exe))CheckVisible(associated,"Explorer icon");
         Console.WriteLine("Verified all 15 ICO sizes and embedded Windows shell icons.");
     }
+    static void CheckStartupLink(string root) {
+        var dir=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"HourForge startup "+Guid.NewGuid().ToString("N")));
+        string link=Path.Combine(dir.FullName,"Steam HourForge X.lnk");
+        try {
+            var startup=new StartupShortcut(dir.FullName,Path.Combine(root,"Start.exe"));
+            Check(startup.Read()=="off","Not opt-in");
+            Check(startup.Change(true)=="on","Unable to create startup link");
+            Check(startup.Change(true)=="on" && dir.GetFiles().Length==1,"Duplicate startup links");
+            var second=new StartupShortcut(dir.FullName,Path.Combine(dir.FullName,"Start.exe"));
+            Check(second.Read()=="conflict" && second.Change(false)=="conflict","Other install removed link");
+            Check(second.Change(true)=="conflict" && startup.Read()=="on","Other install redirected link");
+            Check(startup.Change(false)=="off" && !File.Exists(link),"Unable to remove own link");
+            Check(startup.Change(false)=="off","Disabling twice should work");
+            File.WriteAllText(link,"reserved");
+            Check(startup.Change(true)!="on" && File.ReadAllText(link)=="reserved","Overwrote unrelated file");
+            Check(startup.Change(false)!="off" && File.Exists(link),"Deleted unrelated file");
+            Check(new StartupShortcut("",Path.Combine(root,"Start.exe")).Change(true)=="error","Missing startup folder");
+        } finally {
+            File.Delete(link);
+            dir.Delete();
+        }
+        Console.WriteLine("Verified opt-in, real Windows shortcut, conflicts and removal in an isolated directory.");
+    }
+    [STAThread]
     static int Main(){
         Thread.CurrentThread.CurrentUICulture=CultureInfo.GetCultureInfo("tr-TR");
         var root=Directory.GetCurrentDirectory();
         CheckIcons(root);
+        CheckStartupLink(root);
         var executable=Path.Combine(root,@".runtime\node-v26.15.1-win-x64\node.exe");
         var absolute="\""+executable+"\"  \""+Path.Combine(root,@"dist\index.js")+"\"";
         Check(StartupNotice.MatchesApp("node.exe",absolute,executable,root),"Legacy launcher not recognized");

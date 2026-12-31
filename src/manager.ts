@@ -18,6 +18,7 @@ export class AccountManager {
   private restoring=false;
   private desktopSteamId:string|null=null;
   private runningAppId=0;
+  private online=true;
   constructor(private config: AppConfig, private configPath = "config.json", initializeFile = true) {
     this.sam=new SamService(runSam,Date.now,entry=>{
       mkdirSync(config.settings.dataDirectory,{recursive:true});
@@ -40,6 +41,7 @@ export class AccountManager {
       return null;
     };
     account = new SteamAccount(config, this.config.settings, claimCheck, id=>id&&id===this.desktopSteamId?this.runningAppId:0);
+    account.network(this.online,0);
     return account;
   }
   private save(config: AppConfig = this.config): void {
@@ -65,16 +67,37 @@ export class AccountManager {
     Object.assign(account, previous);
     this.save();
   }
-  async startAll(): Promise<void> {
+  private scheduled=new Map<SteamAccount,ReturnType<typeof setTimeout>>();
+  private unschedule(account:SteamAccount){
+    clearTimeout(this.scheduled.get(account));
+    this.scheduled.delete(account);
+  }
+  schedule(name:string,blocked:boolean){this.find(name).schedule(blocked);}
+  async startAll(delay=0): Promise<void> {
     if(this.shuttingDown)throw new Error('APP_SHUTTING_DOWN');
     if(this.restoring)throw new Error('REQUEST_BUSY');
-    await Promise.all(this.accounts.filter(account => this.config.accounts.find(config => config.name === account.getState().name)?.enabled).map(account => account.start()));
+    const enabled=this.accounts.filter(account=>this.config.accounts.find(c=>c.name===account.getState().name)?.enabled);
+    if(!delay){await Promise.all(enabled.map(account=>account.start()));return;}
+    enabled.forEach((account,i)=>{
+      this.unschedule(account);
+      const launch=()=>{
+        this.scheduled.delete(account);
+        const name=account.getState().name;
+        if(this.shuttingDown||!this.accounts.includes(account)||this.lifecycleBusy.has(name)||this.pendingLogins.has(name)||
+           !this.config.accounts.some(c=>c.name===name&&c.enabled))return;
+        void account.start().catch(()=>log.warn('Could not start account'));
+      };
+      if(i===0)launch();
+      else this.scheduled.set(account,setTimeout(launch,delay*i));
+    });
   }
   async stopAll(): Promise<void> {
     this.shuttingDown=true;
+    for(const account of this.scheduled.keys())this.unschedule(account);
     const results=await Promise.allSettled(this.accounts.map(account=>account.shutdown()));
     if(results.some(result=>result.status==='rejected'))throw new Error('ACCOUNT_SHUTDOWN_FAILED');
   }
+  network(up:boolean){this.online=up;this.accounts.forEach((a,i)=>a.network(up,i*2000));}
   getStates(): Readonly<AccountState>[] { return this.accounts.map(account => account.getState()); }
   tokenStorage(name: string): TokenStorage {
     const account = this.accounts.find(item => item.getState().name === name);
@@ -154,7 +177,7 @@ export class AccountManager {
       if(configured||starting||authenticating)throw new Error('ACCOUNT_LOGIN_EXISTS');
       this.pendingLogins.set(name,normalized);
     }
-    try{account.assertCanLogin();}catch(error){this.pendingLogins.delete(name);throw error;}
+    try{account.assertCanLogin();this.unschedule(account);}catch(error){this.pendingLogins.delete(name);throw error;}
     this.lifecycleBusy.add(name);
     const config=this.config.accounts.find(item=>item.name===name)!;
     try{
@@ -221,6 +244,9 @@ export class AccountManager {
     }catch(error){try{this.save(this.config);}catch{throw new Error('CONFIG_SAVE_FAILED');}throw error;}
     finally{this.restoring=false;}
   }
+  setGoals(name:string,ids:number[],minutes:number|null){
+    this.find(name).setGoals(ids,minutes,next=>this.save({...this.config,accounts:this.config.accounts.map(item=>item.name===name?next:item)}));
+  }
   setGoal(name:string,appid:number,minutes:number|null,dailyMinutes?:number){this.find(name).setGoal(appid,minutes,next=>this.save({...this.config,accounts:this.config.accounts.map(item=>item.name===name?next:item)}),dailyMinutes);}
   applyProfile(name:string,profile:unknown){
     this.find(name).applyProfile(profile,next=>this.save({...this.config,accounts:this.config.accounts.map(item=>item.name===name?next:item)}));
@@ -258,6 +284,7 @@ export class AccountManager {
     const lifecycleAction=['stop','logout','start'].includes(action);
     const before=lifecycleAction?structuredClone(config):null;
     if(lifecycleAction){
+      this.unschedule(account);
       if(account.getState().samBusy)throw new Error('REQUEST_BUSY');
       this.sam.invalidate(name);
       this.lifecycleBusy.add(name);

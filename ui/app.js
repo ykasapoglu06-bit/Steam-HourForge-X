@@ -1,9 +1,11 @@
+import {studio} from './studio.js';
+import {setupSmart} from './smart.js';
 import {setupDesktop,orderedLibrary} from './desktop.js';
 import { t, language, setLanguage, locale } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 
-const APP_VERSION='3.2.1';
+const APP_VERSION='4.0.1';
 let versionMismatch=false;
 function showVersionError(){
   versionMismatch=true;
@@ -124,7 +126,8 @@ const current = () => accounts.find(account=>account.name===selectedName)||accou
 const time = value => value ? new Date(value).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '—';
 const hours = value => (Number(value||0)/60).toLocaleString(locale(),{maximumFractionDigits:1});
 const duration = value => { const minutes=Math.max(0,Math.floor(value/60000));return `${Math.floor(minutes/60)} ${t('hour')} ${minutes%60} ${t('minute')}`; };
-const status = account => account.samBusy?t('achievementOperation'):t('status.'+account.status);
+const needsSignIn = a => a.needsSignIn && !a.samBusy && ['offline','error','skipped'].includes(a.status);
+const status = account => account.samBusy?t('achievementOperation'):needsSignIn(account)?t('needsSignIn'):t('status.'+account.status);
 const activeSet = account => new Set(reachable&&account.status==='farming'&&!account.isPaused&&!account.samBusy?account.gamesPlaying:[]);
 const show = (id,visible) => { $(id).hidden=!visible; };
 const text = (id,value) => { $(id).textContent=value; };
@@ -144,7 +147,8 @@ function toast(message,error=false){
 }
 
 async function request(path,body){
-  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...toolsX.headers()},body:JSON.stringify(body)});
+  if(response.status===423){toolsX.lock();throw Error('LOCKED');}
   const data=await response.json();if(!response.ok)throw new Error(data.error||'OPERATION_FAILED');return data;
 }
 function errorMessage(error){const message=t('errors.'+error.message);return message.startsWith('errors.')?t('errors.OPERATION_FAILED'):message;}
@@ -211,7 +215,7 @@ function renderLogin(a){
 }
 
 function renderSidebar(){
-  const signature=JSON.stringify([language,selectedName,reachable,accounts.map(a=>[a.name,a.label,a.status,a.isPaused,a.samBusy,a.gamesPlaying.length,a.avatarUrl,a.displayName])]);
+  const signature=JSON.stringify([language,selectedName,reachable,accounts.map(a=>[a.name,a.label,a.status,a.needsSignIn,a.isPaused,a.samBusy,a.gamesPlaying.length,a.avatarUrl,a.displayName])]);
   if(signature===sidebarSignature)return;sidebarSignature=signature;
   $('accountList').innerHTML=accounts.map(a=>`<button class="account-item ${a.name===current()?.name?'selected':''}" data-account="${escape(a.name)}" aria-current="${a.name===current()?.name?'true':'false'}"><img class="rail-avatar" src="${escape(a.avatarUrl||'/avatar.svg')}" data-avatar alt=""><span><strong>${escape(a.label)}</strong><small>${escape(status(a))}</small></span><b>${activeSet(a).size}</b></button>`).join('');
   text('accountTotal',accounts.length);
@@ -290,7 +294,7 @@ function renderGames(id,games,a,fromProfile=false,emptyKey='noGames'){
 }
 
 function renderAccounts(){
-  const signature=JSON.stringify([language,reachable,mutating,accounts.map(a=>[a.name,a.label,a.status,a.manualPaused,summaryCount(a),a.priorityGames.length,a.gamesPlaying,a.mode,a.steamId,a.avatarUrl,a.displayName,a.vanityUrl,a.samBusy])]);
+  const signature=JSON.stringify([language,reachable,mutating,accounts.map(a=>[a.name,a.label,a.status,a.needsSignIn,a.manualPaused,summaryCount(a),a.priorityGames.length,a.gamesPlaying,a.mode,a.steamId,a.avatarUrl,a.displayName,a.vanityUrl,a.samBusy])]);
   if(signature===accountSignature)return;accountSignature=signature;
   $('accountCards').innerHTML=accounts.map(a=>{
     const offline=['offline','error','skipped'].includes(a.status);
@@ -306,7 +310,7 @@ function renderAccounts(){
       ['CSWatch',`https://cswat.ch/stats/${id}`,'cswatch.png'],
       ['SteamIDCheck',`https://steamidcheck.com/profile/${id}`,'steamidcheck.svg']
     ].map(([name,href,icon])=>`<a class="service-link ${icon==='steam.ico'?'steam-profile-link':''}" href="${href}" target="_blank" rel="noopener noreferrer" title="${escape(t('openService',{name}))}"><img src="/logos/${icon}" alt="" loading="lazy"><span>${name}</span><span class="external-arrow" aria-hidden="true">↗</span></a>`).join(''):'';
-    return `<article class="account-card" data-status="${escape(a.status)}"><div class="account-identity"><img class="account-avatar" src="${escape(a.avatarUrl||'/avatar.svg')}" data-avatar alt="${escape(t('profilePhoto'))}"><div><h3>${escape(a.displayName||a.label)}</h3><small class="account-label">${escape(a.label)}</small><div class="status">${escape(status(a))}</div></div></div>${id?`<div class="profile-identity"><dl><div><dt>SteamID64</dt><dd>${id}</dd></div><div><dt>SteamID</dt><dd>${steam2}</dd></div><div><dt>Vanity URL</dt><dd>${vanity?`/id/${escape(vanity)}`:escape(t('vanityUnavailable'))}</dd></div></dl></div>`:`<p>${escape(t('loggedOutHelp'))}</p>`}<div class="meta"><div><strong>${summaryCount(a)}</strong><span>${escape(t('totalGames'))}</span></div><div><strong>${activeSet(a).size}</strong><span>${escape(t('active'))}</span></div><div><strong>${a.priorityGames.length}</strong><span>${escape(t('pinned'))}</span></div></div>${links?`<div class="service-links">${links}</div><p class="external-note">${escape(t('externalServicesNote'))}</p>`:''}${a.samBusy?`<p class="account-operation" role="status">${escape(t(a.manualPaused?'samPausePending':'samBusy'))}</p>`:''}<div class="actions"><button class="primary" data-manage="${escape(a.name)}">${escape(t('manage'))}</button><button data-control="${offline?'start':'stop'}" data-name="${escape(a.name)}" ${mutating||!reachable||a.samBusy?'disabled':''}>${escape(t(offline?'connect':'disconnect'))}</button><button data-control="logout" data-name="${escape(a.name)}" ${mutating||!reachable||a.samBusy?'disabled':''}>${escape(t('logout'))}</button><button data-token="${escape(a.name)}" ${mutating||!reachable||a.samBusy?'disabled':''}>${escape(t('tokenSettings'))}</button><button class="danger-text" data-remove="${escape(a.name)}" ${mutating||!reachable||a.samBusy?'disabled':''}>${escape(t('removeAccount'))}</button></div></article>`;
+    return `<article class="account-card" data-status="${escape(a.status)}"><div class="account-identity"><img class="account-avatar" src="${escape(a.avatarUrl||'/avatar.svg')}" data-avatar alt="${escape(t('profilePhoto'))}"><div><h3>${escape(a.displayName||a.label)}</h3><small class="account-label">${escape(a.label)}</small><div class="status">${escape(status(a))}</div></div></div>${id?`<div class="profile-identity"><dl><div><dt>SteamID64</dt><dd>${id}</dd></div><div><dt>SteamID</dt><dd>${steam2}</dd></div><div><dt>Vanity URL</dt><dd>${vanity?`/id/${escape(vanity)}`:escape(t('vanityUnavailable'))}</dd></div></dl></div>`:offline?`<p>${escape(t('loggedOutHelp'))}</p>`:''}<div class="meta"><div><strong>${summaryCount(a)}</strong><span>${escape(t('totalGames'))}</span></div><div><strong>${activeSet(a).size}</strong><span>${escape(t('active'))}</span></div><div><strong>${a.priorityGames.length}</strong><span>${escape(t('pinned'))}</span></div></div>${links?`<div class="service-links">${links}</div><p class="external-note">${escape(t('externalServicesNote'))}</p>`:''}${a.samBusy?`<p class="account-operation" role="status">${escape(t(a.manualPaused?'samPausePending':'samBusy'))}</p>`:''}<div class="actions"><button class="primary" data-manage="${escape(a.name)}">${escape(t(needsSignIn(a)?'signIn':'manage'))}</button><button ${needsSignIn(a)?'hidden':''} data-control="${offline?'start':'stop'}" data-name="${escape(a.name)}" ${mutating||!reachable||a.samBusy?'disabled':''}>${escape(t(offline?'connect':'disconnect'))}</button><button data-control="logout" data-name="${escape(a.name)}" ${mutating||!reachable||a.samBusy?'disabled':''}>${escape(t('logout'))}</button><button data-token="${escape(a.name)}" ${mutating||!reachable||a.samBusy?'disabled':''}>${escape(t('tokenSettings'))}</button><button class="danger-text" data-remove="${escape(a.name)}" ${mutating||!reachable||a.samBusy?'disabled':''}>${escape(t('removeAccount'))}</button></div></article>`;
   }).join('');
 }
 
@@ -342,6 +346,7 @@ function render(){
   show('connectionBanner',!reachable);text('connectionBanner',t('offlineBanner'));
   ['pauseAll','resumeAll','addAccount','addAccount2'].forEach(id=>$(id).disabled=mutating||!reachable);
   show('emptyAccounts',!a&&view!=='about');
+  smart.render(a,accounts,view,reachable);
   if(view==='health')renderHealth();
   if(!a?.library)desktop.render(a,accounts,view,reachable,mutating);
   if(a&&!a.library){
@@ -356,7 +361,7 @@ function render(){
   text('accountLabel',a.label);const running=reachable&&a.status==='farming'&&!a.isPaused,cardActive=a.mode==='cards'&&(a.eligibleCardQueue||a.cardQueue).length>0;
   text('statusLabel',reachable?status(a):t('status.offline'));
   $('stateChip').classList.toggle('warning',!running);
-  text('headline',!reachable?t('stoppedTitle'):running?t(a.mode==='fixed'?'workingFixed':cardActive?'workingCards':'workingHours'):a.status==='paused'?t('pausedTitle'):a.status==='offline'?t('stoppedTitle'):a.status==='connecting'||a.status==='online'?t('connectionTitle'):status(a));
+  text('headline',a.schedulePaused?({tr:'Takvim dışında',en:'Outside schedule',de:'Außerhalb des Zeitplans'})[language]:!reachable?t('stoppedTitle'):running?t(a.mode==='fixed'?'workingFixed':cardActive?'workingCards':'workingHours'):a.status==='paused'?t('pausedTitle'):a.status==='offline'?t('stoppedTitle'):a.status==='connecting'||a.status==='online'?t('connectionTitle'):status(a));
   const cardName=(a.eligibleCardQueue||a.cardQueue)[0]?.name||'';
   text('description',!reachable?t('offlineBanner'):running?cardActive?t('cardsSummary',{game:cardName}):t('prioritySummary',{pinned:a.eligiblePriorityCount??a.priorityGames.length,rest:Math.max(0,(a.eligibleGameCount??a.library.length)-(a.eligiblePriorityCount??a.priorityGames.length))}):a.status==='paused'?t(a.manualPaused?'manualPause':'steamPause'):a.qrCode?t('qrHelp'):t('connectIssue'));
   const eligiblePins=a.eligiblePriorityCount??a.priorityGames.length;
@@ -372,7 +377,7 @@ function render(){
   if(a.samBusy)text('description',t(a.manualPaused?'samPausePending':'samBusy'));
   if(a.samBusy)text('headline',t('achievementOperation'));
   text('pause',t(a.manualPaused?'resume':'pause'));$('pause').disabled=mutating||!reachable||(!a.samBusy&&!['farming','paused'].includes(a.status));
-  const offline=['offline','error','skipped'].includes(a.status);text('connect',t(offline?'connect':'disconnect'));$('connect').disabled=mutating||!reachable||a.samBusy;
+  const offline=['offline','error','skipped'].includes(a.status);text('connect',t(needsSignIn(a)?'signIn':offline?'connect':'disconnect'));$('connect').disabled=mutating||!reachable||a.samBusy;
   $('logout').disabled=mutating||!reachable||!a.steamId||a.samBusy;
   text('activeCount',reachable?activeSet(a).size:'—');text('libraryCount',a.library.length);text('priorityCount',a.priorityGames.length);text('remainingCards',a.cardCheckedAt?(a.eligibleCardQueue||a.cardQueue).reduce((sum,g)=>sum+g.remaining,0):'—');
   show('hero',!needsLogin&&!['accounts','about','health','insights'].includes(view));show('stats',!needsLogin&&!['accounts','about','health','insights'].includes(view));
@@ -509,10 +514,11 @@ async function poll(){
       const query=new URLSearchParams();
       if(requested)query.set('selected',requested);
       if(detailCache?.name===requested)query.set('revision',detailCache.revision);
-      const response=await fetch('/api/status'+(requested?'?'+query:''),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+      const response=await fetch('/api/status'+(requested?'?'+query:''),{cache:'no-store',headers:toolsX.headers(),signal:AbortSignal.timeout(10000)});
+      if(response.status===423){toolsX.lock();return;}
       if(!response.ok)throw Error();
       const data=await response.json();
-      if(quitting||requested!==selectedName)return;
+      if(background||quitting||requested!==selectedName)return;
       if(data.version&&data.version!==APP_VERSION){showVersionError();return;}
       diskVersion=data.diskVersion??null;
       if(data.selected){
@@ -529,7 +535,7 @@ async function poll(){
       if(!accounts.some(a=>a.name===selectedName))selectedName=accounts[0]?.name||'';
       render();desktop.ready();
     }catch(error){
-      if(quitting||requested!==selectedName)return;
+      if(background||quitting||requested!==selectedName)return;
       console.error('Dashboard update failed',error);reachable=false;render();
     }finally{pollTask=null;}
   })();
@@ -598,7 +604,7 @@ $('logout').onclick=()=>{if(confirm(t('logoutConfirm')))void command('logout');}
 for(const id of ['activeDetails','profileDetails'])$(id).addEventListener('toggle',render);
 $('libraryDetails').addEventListener('toggle',()=>{const a=current();if(a?.library&&$('libraryDetails').open)renderLibrary(a);});
 $('pause').onclick=()=>command(current()?.manualPaused?'resume':'pause');
-$('connect').onclick=()=>{const a=current();if(!a)return;const action=['offline','error','skipped'].includes(a.status)?'start':'stop';if(action==='stop'&&!confirm(t('stopConfirm')))return;void command(action);};
+$('connect').onclick=()=>{const a=current();if(!a)return;if(needsSignIn(a)){setView('activity');return;}const action=['offline','error','skipped'].includes(a.status)?'start':'stop';if(action==='stop'&&!confirm(t('stopConfirm')))return;void command(action);};
 $('next').onclick=()=>command('next');$('hours').onclick=()=>command('hours');$('cards').onclick=()=>command('cards');$('fixed').onclick=()=>command('fixed');
 $('refreshCards').onclick=()=>command('refreshCards');$('refreshLibrary').onclick=()=>command('refreshLibrary');
 $('scanAll').onclick=async()=>{await command('refreshLibrary');filter='all';setView('library');};
@@ -668,8 +674,58 @@ $('gameForm').onsubmit=async event=>{
   try{await request('/api/games',{name:a.name,appid});await poll();$('gameInput').value='';toast(t('gameAdded'));}
   catch(error){text('gameError',errorMessage(error));}finally{event.submitter.disabled=false;}
 };
-const desktop=setupDesktop({current,request,mutate,escape,selectAccount,toast,hours});
-translate();poll();const pollTimer=setInterval(poll,3000),tickTimer=setInterval(tick,1000);
+let background=false,pollTimer,tickTimer,alertPoll=false;
+async function pollAlerts(){
+  if(!background||quitting||versionMismatch||alertPoll||!$('trayAlerts').checked)return;
+  alertPoll=true;
+  try {
+    const response=await fetch('/api/status?background=1',{cache:'no-store',headers:toolsX.headers(),signal:AbortSignal.timeout(10000)});
+    if(!response.ok)return;
+    const data=await response.json();
+    if(background&&!quitting&&data.version===APP_VERSION)desktop.notifications(data.accounts,true);
+  }catch{ /* The foreground status check reports connection errors on restore. */ }
+  finally{alertPoll=false;}
+}
+function foregroundTimers(){
+  pollTimer=setInterval(poll,gaming?15000:3000);
+  tickTimer=setInterval(tick,gaming?5000:1000);
+}
+function setBackground(value){
+  if(background===value||quitting||versionMismatch)return;
+  background=value;
+  clearInterval(pollTimer);clearInterval(tickTimer);
+  if(background){
+    cachedLibrary=null;gameSignatures.clear();queueSignature=null;
+    $('queueSearch').oninput=null;
+    for(const id of ['libraryGames','queueResults','fullQueue'])$(id).replaceChildren();
+    if(!mutating&&!loginPending&&!document.querySelector('dialog[open]')){
+      detailCache=null;
+      accounts=accounts.map(a=>{
+        if(!a.library)return a;
+        const summary={...a};
+        for(const key of ['library','queue','cardQueue','eligibleCardQueue','manualGames','achievements','completedGoalIds','hourGoals','goalPace','gameOrder'])delete summary[key];
+        return summary;
+      });
+    }
+    // Keep the Steam connections alive without repainting the hidden dashboard.
+    if($('trayAlerts').checked)pollTimer=setInterval(pollAlerts,15000);
+  }else{
+    foregroundTimers();
+    if(pollTask)void pollTask.then(()=>{if(!background&&!quitting)void poll();});
+    else void poll();
+  }
+}
+let gaming=false;
+const toolsX=studio({current,accounts:()=>accounts,request,selectAccount,setView,poll});
+const smart=setupSmart({current,request,escape,setView,needsSignIn,performanceMode(on){
+  if(gaming===on)return;
+  gaming=on;
+  document.body.classList.toggle('game-saving',on);
+  if(background||quitting||versionMismatch)return;
+  clearInterval(pollTimer);clearInterval(tickTimer);foregroundTimers();
+}});
+const desktop=setupDesktop({current,request,mutate,escape,selectAccount,toast,hours,setBackground,smart,toolsX});
+translate();poll();foregroundTimers();
 async function checkShutdown(){
   try{
     await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(2000)});
@@ -743,11 +799,12 @@ function openGoal(appid){const a=current();if(!a)return;const d=$('goalDialog');
 async function saveGoal(minutes){const d=$('goalDialog');const buttons=[...d.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);try{await request('/api/goal',{name:d.dataset.name,appid:Number(d.dataset.appid),minutes,...(minutes===null?{}:{dailyMinutes:Number($('goalDaily').value)})});if(pollTask)await pollTask;await poll();d.close();}catch(e){text('goalError',errorMessage(e));}finally{buttons.forEach(b=>b.disabled=false);}}
 $('goalForm').onsubmit=e=>{e.preventDefault();void saveGoal(Math.round(Number($('goalHours').value)*60));};$('clearGoal').onclick=()=>saveGoal(null);
 $('exportBackup').onclick=async()=>{const b=$('exportBackup');b.disabled=true;try{const backup=await request('/api/backup',{});const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='hourforge-settings-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);text('backupStatus',t('backupExported'));}catch(e){text('backupStatus',errorMessage(e));}finally{b.disabled=false;}};
+$('chooseBackup').onclick=()=>$('importBackup').click();
 $('importBackup').onchange=async()=>{
   const input=$('importBackup'),file=input.files?.[0];
   backupPending=null;
   if(!file)return;
-  input.disabled=true;
+  $('chooseBackup').disabled=input.disabled=true;
   try{
     if(file.size>8*1024*1024)throw new Error('BACKUP_INVALID');
     const data=JSON.parse(await file.text());
@@ -761,6 +818,6 @@ $('importBackup').onchange=async()=>{
     text('restoreError','');
     $('backupDialog').showModal();
   }catch(e){text('backupStatus',errorMessage(e instanceof SyntaxError?new Error('BACKUP_INVALID'):e));}
-  finally{input.value='';input.disabled=false;}
+  finally{input.value='';$('chooseBackup').disabled=input.disabled=false;}
 };
-$('restoreBackup').onclick=async()=>{if(!backupPending)return;const b=$('restoreBackup');b.disabled=true;try{await request('/api/backup-restore',{backup:backupPending,confirmed:true});backupPending=null;if(pollTask)await pollTask;await poll();$('backupDialog').close();text('backupStatus',t('backupRestored'));}catch(e){text('restoreError',errorMessage(e));}finally{b.disabled=false;}};
+$('restoreBackup').onclick=async()=>{if(!backupPending)return;const b=$('restoreBackup');b.disabled=true;try{await request('/api/backup-restore',{backup:backupPending,confirmed:true});backupPending=null;if(pollTask)await pollTask;await poll();$('backupDialog').close();const missing=accounts.filter(needsSignIn).length;text('backupStatus',missing?t('backupLogin',{count:missing}):t('backupRestored'));}catch(e){text('restoreError',errorMessage(e));}finally{b.disabled=false;}};

@@ -13,8 +13,63 @@ using Timer=System.Windows.Forms.Timer;
 [assembly:System.Reflection.AssemblyTitle("Steam HourForge X - Desktop Edition")]
 [assembly:System.Reflection.AssemblyProduct("Steam HourForge X")]
 [assembly:System.Reflection.AssemblyCompany("Joseph-06")]
-[assembly:System.Reflection.AssemblyVersion("3.2.1.0")]
-[assembly:System.Reflection.AssemblyFileVersion("3.2.1.0")]
+[assembly:System.Reflection.AssemblyVersion("4.0.1.0")]
+[assembly:System.Reflection.AssemblyFileVersion("4.0.1.0")]
+
+// A visible, per-user shell link. The web panel can only request on/off.
+// Never replace a shortcut that belongs to another installation.
+internal sealed class StartupShortcut {
+    const string Title="Steam HourForge X.lnk";
+    const string Flag="--startup";
+    readonly string folder, exe;
+    internal StartupShortcut(string directory,string program) {
+        folder=directory;
+        exe=Path.GetFullPath(program);
+    }
+    string Inspect(dynamic shell,string file){
+        if(Directory.Exists(file))return "conflict";
+        if(!File.Exists(file))return "off";
+        if((File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)return "conflict";
+        dynamic link=shell.CreateShortcut(file);
+        try{
+            return String.Equals((string)link.TargetPath,exe,StringComparison.OrdinalIgnoreCase)
+                && (string)link.Arguments==Flag ? "on" : "conflict";
+        }finally{System.Runtime.InteropServices.Marshal.FinalReleaseComObject(link);}
+    }
+    internal string Read(){return Apply(null);}
+    internal string Change(bool enable){return Apply(enable);}
+    string Apply(bool? enable){
+        try{
+            if(String.IsNullOrWhiteSpace(folder)||!Directory.Exists(folder))return "error";
+            var file=Path.Combine(folder,Title);
+            if(!File.Exists(file)&&!Directory.Exists(file)&&enable!=true)return "off";
+            dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+            try {
+                string state=Inspect(shell,file);
+                if(!enable.HasValue||state=="conflict"||enable.Value==(state=="on"))return state;
+                if(enable.Value){
+                    if(!File.Exists(exe))return "error";
+                    // Stage outside Startup so a failed write cannot leave a second startup entry.
+                    string temp=Path.Combine(Path.GetTempPath(),"HourForge-"+Guid.NewGuid().ToString("N")+".lnk");
+                    try{
+                        dynamic link=shell.CreateShortcut(temp);
+                        try{
+                            link.TargetPath=exe;
+                            link.WorkingDirectory=Path.GetDirectoryName(exe);
+                            link.Arguments=Flag;
+                            link.Description="Steam HourForge X - Desktop Edition";
+                            link.IconLocation=exe+",0";
+                            link.Save();
+                        }finally{System.Runtime.InteropServices.Marshal.FinalReleaseComObject(link);}
+                        if(Inspect(shell,temp)!="on")return "error";
+                        File.Move(temp,file);
+                    }finally{if(File.Exists(temp))File.Delete(temp);}
+                }else if(state=="on")File.Delete(file);
+                return Inspect(shell,file);
+            }finally{System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell);}
+        }catch(Exception){return "error";}
+    }
+}
 
 // Inspect only local listeners for the failed bind. Never send an HTTP request
 // to an unknown app or display its path, arguments or account data.
@@ -25,7 +80,7 @@ internal static class StartupNotice {
         public string Name;
         public bool HourForge;
     }
-    static string L(string tr,string en,string de){
+    internal static string L(string tr,string en,string de){
         var language=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
         return language=="tr"?tr:language=="de"?de:en;
     }
@@ -119,8 +174,118 @@ internal sealed class Start : Form {
     static bool check, demo, headless;
     static int result=1;
     static EventWaitHandle wake;
-    readonly WebView2 web=new WebView2();
+    WebView2 web;
+    static bool trayBoot;
+    static bool launchMini;
+    [System.Runtime.InteropServices.ComImport]
+    [System.Runtime.InteropServices.Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF")]
+    [System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    interface IProgressBar {
+        void HrInit();
+        void AddTab(IntPtr hwnd);
+        void DeleteTab(IntPtr hwnd);
+        void ActivateTab(IntPtr hwnd);
+        void SetActiveAlt(IntPtr hwnd);
+        void MarkFullscreenWindow(IntPtr hwnd,int fullscreen);
+        void SetProgressValue(IntPtr hwnd,ulong done,ulong total);
+        void SetProgressState(IntPtr hwnd,int state);
+    }
+    IProgressBar progress;
+    string lastCount;
+    void TaskProgress(string count){
+        if(check||!Visible||String.IsNullOrEmpty(count))return;
+        try{
+            if(progress==null){
+                progress=(IProgressBar)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11D0-958A-006097C9A090")));
+                progress.HrInit();
+            }
+            string[] parts=count.Split('/');
+            ulong total=UInt64.Parse(parts[1]),done=UInt64.Parse(parts[0]);
+            if(total==0||done==total){progress.SetProgressState(Handle,0);return;}
+            progress.SetProgressState(Handle,2);
+            progress.SetProgressValue(Handle,done,total);
+        }catch(System.Runtime.InteropServices.COMException){}catch(InvalidCastException){}
+    }
+    static EventWaitHandle miniWake;
+    string widget="M";
+    readonly string delayPath=Path.Combine(Root,"data","launch-delay.txt");
+    const string ShellKey=@"Software\Classes\DesktopBackground\Shell\HourForgeDesktop";
+    void SystemOption(CoreWebView2 core,string message){
+        try{
+            if(message=="print"){core.ShowPrintUI();return;}
+            if(message=="repair"||message=="rollback"){
+                using(var picker=new OpenFileDialog()){
+                    picker.Title=message=="repair"?"Onar / Repair · Setup.exe":"Önceki sürüm / Previous · Setup.exe";
+                    picker.Filter="HourForge Setup|Setup.exe";picker.CheckFileExists=true;
+                    picker.InitialDirectory=Path.Combine(Root,"artifacts");
+                    if(picker.ShowDialog(this)!=DialogResult.OK)return;
+                    string f=picker.FileName;
+                    using(var sha=System.Security.Cryptography.SHA256.Create())
+                    using(var file=File.OpenRead(f)){
+                        string hash=BitConverter.ToString(sha.ComputeHash(file)).Replace("-","");
+                        if(!File.Exists(f+".sha256")||!File.ReadAllText(f+".sha256").Trim().StartsWith(hash+" ",StringComparison.OrdinalIgnoreCase)){
+                            Post(core,"system:SHA-256 ✗");return;
+                        }
+                    }
+                    if(MessageBox.Show(this,f+"\nSHA-256 ✓\nGüvendiğiniz bu paketi çalıştırıp uygulamayı kapatın mı? / Run this trusted installer and exit?",TitleText,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                    Process.Start(new ProcessStartInfo(f,"/HOURFORGEUPDATE=1 /DIR=\""+Root.TrimEnd('\\')+"\""){UseShellExecute=true});
+                    Shutdown();return;
+                }
+            }
+            if(message.StartsWith("widget:")){
+                widget=message.Substring(7);
+                if(mini)SetMiniSize();
+            }else if(message.StartsWith("delay:")){
+                Directory.CreateDirectory(Path.GetDirectoryName(delayPath));
+                File.WriteAllText(delayPath,message.Substring(6));
+            }else if(message.StartsWith("context:")){
+                using(var old=Registry.CurrentUser.OpenSubKey(ShellKey)){
+                    if(old!=null&&(string)old.GetValue("Owner")!=Application.ExecutablePath)throw new IOException();
+                }
+                if(message=="context:off")Registry.CurrentUser.DeleteSubKeyTree(ShellKey,false);
+                else using(var key=Registry.CurrentUser.CreateSubKey(ShellKey)){
+                    key.SetValue("Owner",Application.ExecutablePath);
+                    key.SetValue("MUIVerb","HourForge X · Mini");
+                    key.SetValue("Icon",Application.ExecutablePath);
+                    using(var command=key.CreateSubKey("command"))command.SetValue("","\""+Application.ExecutablePath+"\" --mini");
+                }
+            }
+            if(!message.StartsWith("widget:"))Post(core,"system:✓");
+        }catch{Post(core,"system:⚠");}
+    }
+    void SetMiniSize(){ClientSize=widget=="S"?new Size(338,440):widget=="L"?new Size(490,630):new Size(400,520);}
+    void PowerChanged(object sender,PowerModeChangedEventArgs e){
+        if(e.Mode!=PowerModes.Resume)return;
+        try{BeginInvoke(new Action(()=>{if(closing)return;try{server.StandardInput.WriteLine("resume-network");network=null;CheckNetwork();}catch{}}));}catch(InvalidOperationException){}
+    }
+    void TrayControl(string action){
+        try{if(File.Exists(Path.Combine(Root,"data","panel-lock.json"))){Restore(false);return;}server.StandardInput.WriteLine("tray "+action);}catch{}
+    }
+    static string PanelFlag { get {return Path.Combine(Root,"data","show-at-startup.flag");} }
+    bool? battery;
+    void Power(){
+        if(check||closing||web==null||web.CoreWebView2==null)return;
+        bool now=SystemInformation.PowerStatus.PowerLineStatus==PowerLineStatus.Offline;
+        if(now==battery)return;
+        battery=now;
+        Post(web.CoreWebView2,now?"battery:on":"battery:off");
+    }
+    void Zero(bool? enabled){
+        if(check||web==null)return;
+        try{
+            if(enabled==true&&File.Exists(PanelFlag))File.Delete(PanelFlag);
+            if(enabled==false&&!File.Exists(PanelFlag)){
+                Directory.CreateDirectory(Path.GetDirectoryName(PanelFlag));
+                using(File.Open(PanelFlag,FileMode.CreateNew,FileAccess.Write)){}
+            }
+            Post(web.CoreWebView2,File.Exists(PanelFlag)?"zero:off":"zero:on");
+        }catch{Post(web.CoreWebView2,"zero:error");}
+    }
     readonly NotifyIcon tray=new NotifyIcon();
+    readonly ToolStripMenuItem autoStart=new ToolStripMenuItem();
+    readonly StartupShortcut startup=new StartupShortcut(
+        Environment.GetFolderPath(Environment.SpecialFolder.Startup),Application.ExecutablePath);
+    bool? background;
     readonly Icon windowIcon, trayIcon;
     internal static Icon LoadAppIcon(string root, Size size){
         // Read the requested DPI frame without relying on Explorer's cached icon.
@@ -132,7 +297,7 @@ internal sealed class Start : Form {
     }
     Process server;
     readonly Timer timer=new Timer{Interval=1500};
-    readonly TaskCompletionSource<bool> loaded=new TaskCompletionSource<bool>();
+    TaskCompletionSource<bool> loaded=new TaskCompletionSource<bool>();
     Rectangle previous;
     string origin;
     bool mini,closing,canExit,started,tip;
@@ -144,13 +309,26 @@ internal sealed class Start : Form {
     static int Main(string[] args){
         string flag=args.Length==1?args[0]:"";
         headless=flag=="--check";demo=flag=="--check-demo";
-        check=headless||demo||flag=="--check-webview";
+        check=headless||demo||flag=="--check-webview"||flag=="--check-zero";
+        launchMini=flag=="--mini";
+        trayBoot=flag=="--check-zero"||(flag=="--startup"&&!File.Exists(PanelFlag));
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Directory.SetCurrentDirectory(Root);
+        if(flag=="--remove-startup"){
+            try{
+                bool owned=false;
+                using(var old=Registry.CurrentUser.OpenSubKey(ShellKey))owned=old!=null&&(string)old.GetValue("Owner")==Application.ExecutablePath;
+                if(owned)Registry.CurrentUser.DeleteSubKeyTree(ShellKey,false);
+            }catch{}
+            var shortcut=new StartupShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Startup),Application.ExecutablePath);
+            return shortcut.Change(false)=="error"?1:0;
+        }
         bool first;
+        using(var guard=new Mutex(false,check?null:@"Local\HourForge.Install.34"))
+        using(miniWake=new EventWaitHandle(false,EventResetMode.AutoReset,check?null:@"Local\HourForge.Desktop.Mini.4"))
         using(wake=new EventWaitHandle(false,EventResetMode.AutoReset,check?null:@"Local\HourForge.Desktop.3",out first)){
-            if(!first&&!check){wake.Set();return 0;}
+            if(!first&&!check){if(launchMini)miniWake.Set();else if(flag!="--startup")wake.Set();return 0;}
             try{using(var app=new Start()) Application.Run(app);}
             catch(Exception e){Report(e);}
         }
@@ -171,40 +349,69 @@ internal sealed class Start : Form {
         var screen=Screen.PrimaryScreen.WorkingArea;
         ClientSize=check?new Size(1280,820):new Size(Math.Min(1280,screen.Width-24),Math.Min(820,screen.Height-60));
         MinimumSize=new Size(760,525);
-        if(check){ShowInTaskbar=false;Opacity=0;}
-        web.Dock=DockStyle.Fill;Controls.Add(web);
+        if(check||trayBoot){ShowInTaskbar=false;Opacity=0;}
+        if(!trayBoot){web=new WebView2{Dock=DockStyle.Fill};Controls.Add(web);}
         FormClosing+=(s,e)=>{
             if(canExit)return;
             e.Cancel=true;
             if(e.CloseReason==CloseReason.UserClosing && !check && tray.Visible){
                 Hide();
-                if(!tip){tray.ShowBalloonTip(2300,Text,"Arka planda çalışıyor · Running in the tray",ToolTipIcon.Info);tip=true;}
+                if(eco&&started&&!loading&&web!=null){
+                    var old=web;web=null;old.Dispose();
+                }
+                if(!tip&&sound){tray.ShowBalloonTip(2300,Text,"Arka planda çalışıyor · Running in the tray",ToolTipIcon.Info);tip=true;}
             }else Shutdown();
         };
         tray.Icon=trayIcon;tray.Text="Steam HourForge X";tray.DoubleClick+=(s,e)=>Restore(false);
         var menu=new ContextMenuStrip();
         menu.Items.Add("Aç / Open",null,(s,e)=>Restore(false));
         menu.Items.Add("Mini panel",null,(s,e)=>Restore(true));
+        autoStart.Text=StartupNotice.L("Windows ile başlat","Start with Windows","Mit Windows starten");
+        autoStart.Click+=(s,e)=>UpdateStartup(!autoStart.Checked);
+        menu.Opening+=(s,e)=>UpdateStartup(null);
+        menu.Items.Add("Tümünü duraklat / Pause all",null,(s,e)=>TrayControl("pause"));
+        menu.Items.Add("Tümünü sürdür / Resume all",null,(s,e)=>TrayControl("resume"));
+        menu.Items.Add(autoStart);
+        if(!check)SystemEvents.PowerModeChanged+=PowerChanged;
         menu.Items.Add("Çıkış / Exit",null,(s,e)=>Shutdown());
         tray.ContextMenuStrip=menu;
-        timer.Tick+=(s,e)=>{if(wake.WaitOne(0))Restore(false);SendGame();};
+        VisibleChanged+=(s,e)=>UpdateResources();
+        Resize+=(s,e)=>UpdateResources();
+        timer.Tick+=(s,e)=>{if(miniWake.WaitOne(0))Restore(true);else if(wake.WaitOne(0))Restore(false);SendGame();CheckNetwork();Power();};
         Shown+=Boot;
     }
     async void Boot(object sender,EventArgs e){
+        if(trayBoot)Hide();
         try{
             var node=Path.Combine(Root,".runtime","node-v26.15.1-win-x64","node.exe");
             var info=new ProcessStartInfo{
-                FileName=File.Exists(node)?node:"node.exe", Arguments="dist\\index.js",
+                FileName=File.Exists(node)?node:"node.exe", Arguments="--optimize-for-size --max-semi-space-size=2 dist\\index.js",
                 WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true,
                 RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
             info.EnvironmentVariables["HOURFORGE_DESKTOP"]="1";
             info.EnvironmentVariables["HOURFORGE_CHECK"]=check?(demo?"demo":"1"):"";
             info.EnvironmentVariables["DASHBOARD_HOST"]="127.0.0.1";
+            if(!check&&Environment.GetCommandLineArgs().Length==2&&Environment.GetCommandLineArgs()[1]=="--startup"&&File.Exists(delayPath)){
+                try{info.EnvironmentVariables["HOURFORGE_DELAY"]=File.ReadAllText(delayPath).Trim();}catch{}
+            }
             while(!closing){
                 var ready=new TaskCompletionSource<int>();
                 var child=new Process{StartInfo=info,EnableRaisingEvents=true};
                 server=child;
                 child.OutputDataReceived+=(s,line)=>{
+                    if(line.Data!=null&&(line.Data=="CACHE_LIMIT"||System.Text.RegularExpressions.Regex.IsMatch(line.Data,@"^LOAD:[01]:\d{1,3}:\d{1,9}:[01]$"))){
+                        try{BeginInvoke(new Action(()=>{
+                            if(closing||web==null||web.CoreWebView2==null)return;
+                            if(line.Data=="CACHE_LIMIT")ClearCache(web.CoreWebView2);
+                            else Post(web.CoreWebView2,line.Data);
+                        }));}catch(InvalidOperationException){}
+                    }
+                    if(line.Data=="PANEL_LOCKED"){
+                        try{BeginInvoke(new Action(()=>{if(web!=null)Post(web.CoreWebView2,"locked");}));}catch{}
+                    }
+                    if(line.Data=="UPDATE_FAILED"){
+                        try{BeginInvoke(new Action(()=>{if(web!=null)Post(web.CoreWebView2,"update:failed");}));}catch{}
+                    }
                     const string marker="HOURFORGE_READY:";
                     int port;
                     if(line.Data!=null&&line.Data.StartsWith(marker,StringComparison.Ordinal)
@@ -233,16 +440,32 @@ internal sealed class Start : Form {
                 string message=await StartupNotice.Explain(failure,Root);
                 if(closing)return;
                 if(check || failure!=41)throw new Exception(message);
-                if(MessageBox.Show(this,message,TitleText,MessageBoxButtons.RetryCancel,
-                    MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Retry){
-                    Shutdown();return;
-                }
+                var choice=MessageBox.Show(this,message+"\n\nEvet / Yes: Alternatif port · No / Hayır: Tekrar dene / Retry",TitleText,MessageBoxButtons.YesNoCancel,
+                    MessageBoxIcon.Warning,MessageBoxDefaultButton.Button1);
+                if(choice==DialogResult.Cancel){Shutdown();return;}
+                info.EnvironmentVariables["HOURFORGE_DYNAMIC"]=choice==DialogResult.Yes?"1":"0";
                 // Only the failed child is released. Retry the real bind from scratch.
                 server=null;
                 child.Dispose();
             }
             if(closing)return;
             if(headless){result=0;Shutdown();return;}
+            if(trayBoot&&check){
+                if(Visible||web!=null||server.HasExited)throw new Exception("Zero UI startup failed");
+                Restore(false);
+                for(int i=0;i<300&&loading;i++)await Task.Delay(100);
+                if(loading||web==null||!loaded.Task.IsCompleted||!Visible||server.HasExited)
+                    throw new Exception("Zero UI restore failed");
+                result=0;Shutdown();return;
+            }
+            if(trayBoot){FinishBoot(null);return;}
+            await LoadPanel();
+            if(closing)return;
+            var core=web.CoreWebView2;
+            FinishBoot(core);
+        }catch(Exception error){FailBoot(error);}
+    }
+    async Task LoadPanel(){
             var profile=check ? Path.Combine(Root,".runtime","webview-check") : Path.Combine(Root,"data","desktop");
             var env=await CoreWebView2Environment.CreateAsync(null,profile);
             await web.EnsureCoreWebView2Async(env);
@@ -265,9 +488,33 @@ internal sealed class Start : Form {
                 if(!Local(p.Source))return;
                 string message;
                 try{message=p.TryGetWebMessageAsString();}catch{return;}
-                if(message=="ready"){core.PostWebMessageAsString(mini?"mini":"full");loaded.TrySetResult(true);}
+                if(message=="ready"){
+                    core.PostWebMessageAsString(mini?"mini":"full");
+                    if(!check){Zero(null);battery=null;Power();UpdateStartup(null);background=null;UpdateResources();core.PostWebMessageAsString(inGame?"game:on":"game:off");}
+                    loaded.TrySetResult(true);
+                }
+                else if(!check&&(message=="startup:on"||message=="startup:off"))UpdateStartup(message=="startup:on");
                 else if(message=="mini"||message=="full")Restore(message=="mini");
-                else if(message.StartsWith("notify:")&&!check&&message.Length<=240)
+                else if(!check&&(message=="zero:on"||message=="zero:off"))Zero(message=="zero:on");
+                else if(!check&&System.Text.RegularExpressions.Regex.IsMatch(message,@"^(print|repair|rollback|context:(on|off)|delay:(0|15|30|60|120)|widget:[SML])$"))SystemOption(core,message);
+                else if(!check&&message=="resources")Measure(core);
+                else if(!check&&message=="cache")ClearCache(core);
+                else if(!check&&message=="backups"){
+                    string folder=Path.Combine(Root,"data","automatic-backups");
+                    if(Directory.Exists(folder))try{Process.Start("explorer.exe","\""+folder+"\"");}catch{}
+                }
+                else if(!check&&System.Text.RegularExpressions.Regex.IsMatch(message,@"^update \d{1,6}\.\d{1,6}\.\d{1,6}$")){
+                    try{server.StandardInput.WriteLine(message);}catch{Post(core,"update:failed");}
+                }
+                else if(message=="eco:on"||message=="eco:off")eco=message=="eco:on";
+                else if(message=="sound:on"||message=="sound:off")sound=message=="sound:on";
+                else if(message=="glass:on"||message=="glass:off"){glass=message=="glass:on";if(!check)Opacity=mini&&glass?0.86:1;}
+                else if(!check&&System.Text.RegularExpressions.Regex.IsMatch(message,@"^status:\d{1,2}/\d{1,2}$")){
+                    string count=message.Substring(7);
+                    Text="["+count+"] "+TitleText;tray.Text="Steam HourForge X · "+count;
+                    Badge(count);lastCount=count;TaskProgress(count);
+                }
+                else if(sound&&message.StartsWith("notify:")&&!check&&message.Length<=240)
                     tray.ShowBalloonTip(3000,"Steam HourForge X",message.Substring(7),ToolTipIcon.Info);
             };
             core.WindowCloseRequested+=(s,p)=>Shutdown();
@@ -275,6 +522,9 @@ internal sealed class Start : Form {
             if(await Task.WhenAny(loaded.Task,Task.Delay(25000))!=loaded.Task)throw new Exception("Panel yanıt vermedi. Desktop UI did not finish loading.");
             if(closing)return;
             if(server.HasExited)throw new Exception("Yerel sunucu kapandı. The local server stopped.");
+    }
+    async void FinishBoot(CoreWebView2 core){
+        try{
             started=true;result=0;
             if(check){
                 if(demo){
@@ -287,13 +537,42 @@ internal sealed class Start : Form {
                 }
                 Shutdown();return;
             }
-            tray.Visible=true;timer.Start();SendGame();server.StandardInput.WriteLine("launch");
-        }catch(Exception error){
+            if(launchMini)Restore(true);
+            tray.Visible=true;timer.Start();CheckNetwork();SendGame();server.StandardInput.WriteLine("launch");
+        }catch(Exception error){FailBoot(error);}
+    }
+    void FailBoot(Exception error){
             result=1;
             if(error is WebView2RuntimeNotFoundException)Report(new Exception("Microsoft Edge WebView2 Runtime bulunamadı. Install WebView2 Runtime from Microsoft."));
             else Report(error);
             Shutdown();
+    }
+    void UpdateStartup(bool? enabled){
+        if(check||closing)return;
+        string status=enabled.HasValue?startup.Change(enabled.Value):startup.Read();
+        autoStart.Checked=status=="on";
+        autoStart.Enabled=status=="on"||status=="off";
+        if(web!=null&&web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsString("startup:"+status);
+        if(enabled.HasValue&&status!=(enabled.Value?"on":"off")){
+            tray.ShowBalloonTip(3000,"Steam HourForge X",StartupNotice.L(
+                "Başlangıç kısayolu değiştirilemedi. Hesaplar bölümünü kontrol edin.",
+                "Could not change the startup shortcut. Check Accounts for details.",
+                "Autostart konnte nicht geändert werden. Bitte Konten prüfen."),ToolTipIcon.Warning);
         }
+    }
+    void UpdateResources(){
+        if(closing||check||web==null||web.CoreWebView2==null)return;
+        bool inactive=!Visible||WindowState==FormWindowState.Minimized;
+        if(background==inactive)return;
+        background=inactive;
+        try{if(server!=null&&!server.HasExited)server.StandardInput.WriteLine(inactive?"panel-off":"panel-on");}catch(IOException){}catch(InvalidOperationException){}
+        var core=web.CoreWebView2;
+        core.PostWebMessageAsString(inactive?"background":"foreground");
+        try{
+            core.MemoryUsageTargetLevel=inactive?CoreWebView2MemoryUsageTargetLevel.Low:CoreWebView2MemoryUsageTargetLevel.Normal;
+        }catch(NotImplementedException){} // Older WebView2 runtimes can still use the lighter polling path.
+        catch(NotSupportedException){}
+        catch(System.Runtime.InteropServices.COMException){}
     }
     async Task CaptureSample(string name){
         if(!check||!demo)return;
@@ -301,6 +580,70 @@ internal sealed class Start : Form {
         using(var output=File.Create(Path.Combine(Root,".runtime","sample-"+name+".png")))
             await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,output);
     }
+    bool eco,glass,inGame,loading,measuring;
+    bool sound=true;
+    bool? network;
+    int ticks;
+    void CheckNetwork(){
+        if(++ticks%4!=1)return;
+        try{
+            bool up=System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
+            if(network!=up){server.StandardInput.WriteLine(up?"network-up":"network-down");network=up;}
+        }catch{}
+    }
+    Icon badge;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool DestroyIcon(IntPtr icon);
+    void Badge(string count){
+        string[] pair=count.Split('/');
+        using(var bmp=new Bitmap(32,32)){
+            using(var g=Graphics.FromImage(bmp)){
+                g.DrawIcon(windowIcon,new Rectangle(0,0,32,32));
+                if(pair[1]!="0")using(var arc=new Pen(Color.DeepSkyBlue,3))g.DrawArc(arc,2,2,27,27,-90,360*Int32.Parse(pair[0])/Int32.Parse(pair[1]));
+                g.FillEllipse(pair[0]=="0"?Brushes.Gray:pair[0]==pair[1]?Brushes.LimeGreen:Brushes.Orange,16,16,16,16);
+            }
+            var handle=bmp.GetHicon();
+            try{
+                var old=badge;
+                using(var temporary=Icon.FromHandle(handle))badge=(Icon)temporary.Clone();
+                Icon=badge;tray.Icon=badge;
+                if(old!=null)old.Dispose();
+            }finally{DestroyIcon(handle);}
+        }
+    }
+    void Post(CoreWebView2 core,string value){
+        try{if(!closing&&web!=null&&core!=null&&web.CoreWebView2==core)core.PostWebMessageAsString(value);}catch{}
+    }
+    async void ClearCache(CoreWebView2 core){
+        try{await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);Post(core,"cache:ok");}
+        catch{Post(core,"cache:error");}
+    }
+    async void Measure(CoreWebView2 core){
+        if(measuring)return;
+        measuring=true;
+        try{
+            int pid=Process.GetCurrentProcess().Id;
+            string result=await Task.Run(()=>{
+                var rows=new System.Collections.Generic.List<long[]>();
+                using(var query=new ManagementObjectSearcher("SELECT IDProcess,CreatingProcessID,WorkingSetPrivate,PercentProcessorTime,IOReadBytesPersec,IOWriteBytesPersec FROM Win32_PerfFormattedData_PerfProc_Process WHERE Name LIKE 'Start%' OR Name LIKE 'node%' OR Name LIKE 'msedgewebview2%' OR Name LIKE 'HourForge%'"))
+                using(var results=query.Get()){
+                    foreach(ManagementObject item in results)using(item){
+                        rows.Add(new long[]{Convert.ToInt64(item["IDProcess"]),Convert.ToInt64(item["CreatingProcessID"]),Convert.ToInt64(item["WorkingSetPrivate"]),Convert.ToInt64(item["PercentProcessorTime"]),Convert.ToInt64(item["IOReadBytesPersec"])+Convert.ToInt64(item["IOWriteBytesPersec"])});
+                    }
+                }
+                var ids=new System.Collections.Generic.HashSet<long>{pid};
+                int before;
+                do{before=ids.Count;foreach(var row in rows)if(ids.Contains(row[1]))ids.Add(row[0]);}while(ids.Count!=before);
+                long ram=0,cpu=0,io=0;
+                foreach(var row in rows)if(ids.Contains(row[0])){ram+=row[2];cpu+=row[3];io+=row[4];}
+                if(ram==0)return "error";
+                return ram/1048576+":"+cpu/Environment.ProcessorCount+":"+io/1024;
+            });
+            Post(core,"resources:"+result);
+        }catch{Post(core,"resources:error");}
+        finally{measuring=false;}
+    }
+    string lastGame;
     void SendGame(){
         if(closing||check)return;
         try{
@@ -308,19 +651,35 @@ internal sealed class Start : Form {
             using(var active=Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\ActiveProcess")){
                 uint game=steam==null?0:unchecked((uint)Convert.ToInt32(steam.GetValue("RunningAppID",0)));
                 uint user=active==null?0:unchecked((uint)Convert.ToInt32(active.GetValue("ActiveUser",0)));
-                server.StandardInput.WriteLine("game "+user+" "+game);
+                string message="game "+user+" "+game;
+                if(lastGame==message)return;
+                server.StandardInput.WriteLine(message);
+                lastGame=message;
+                inGame=game!=0;
+                if(web!=null)Post(web.CoreWebView2,inGame?"game:on":"game:off");
             }
         }catch(Exception){/* Steam's own playingState signal is independent. */}
     }
-    void Restore(bool compact){
+    async void Restore(bool compact){
         if(closing)return;
-        Show();WindowState=FormWindowState.Normal;
-        if(mini!=compact){
-            if(compact){previous=Bounds;MinimumSize=new Size(320,410);ClientSize=new Size(400,520);}
-            else{MinimumSize=new Size(760,525);Bounds=previous;}
-            mini=compact;TopMost=compact;
+        if(loading)return;
+        if(web==null){
+            loading=true;
+            web=new WebView2{Dock=DockStyle.Fill};Controls.Add(web);
+            loaded=new TaskCompletionSource<bool>();
+            try{await LoadPanel();}
+            catch(Exception error){if(!closing){web.Dispose();web=null;Report(error);}return;}
+            finally{loading=false;}
         }
-        if(web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsString(compact?"mini":"full");
+        if(closing)return;
+        if(trayBoot){trayBoot=false;if(!check){Opacity=1;ShowInTaskbar=true;}}
+        Show();WindowState=FormWindowState.Normal;TaskProgress(lastCount);
+        if(mini!=compact){
+            if(compact){previous=Bounds;MinimumSize=new Size(320,410);SetMiniSize();}
+            else{MinimumSize=new Size(760,525);Bounds=previous;}
+            mini=compact;TopMost=compact;if(!check)Opacity=compact&&glass?0.86:1;
+        }
+        if(web!=null&&web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsString(compact?"mini":"full");
         if(!check){
             var area=Screen.FromControl(this).WorkingArea;
             if(Width>area.Width||Height>area.Height)Size=new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
@@ -340,11 +699,13 @@ internal sealed class Start : Form {
         canExit=true;Close();
     }
     protected override void Dispose(bool disposing){
+        if(disposing&&progress!=null){System.Runtime.InteropServices.Marshal.ReleaseComObject(progress);progress=null;}
+        if(disposing&&!check)SystemEvents.PowerModeChanged-=PowerChanged;
         if(disposing){timer.Dispose();tray.Dispose();if(server!=null)server.Dispose();}
         base.Dispose(disposing);
         if(disposing){
             if(windowIcon!=null)windowIcon.Dispose();
-            if(trayIcon!=null)trayIcon.Dispose();
+            if(trayIcon!=null)trayIcon.Dispose();if(badge!=null)badge.Dispose();
         }
     }
 }

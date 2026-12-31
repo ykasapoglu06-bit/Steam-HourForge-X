@@ -80,9 +80,9 @@ export const labels = {
   "Steam-Nutzungsvertrag · Abschnitt 4 ↗"
  ],
  "tagline": [
-  "Desktop Edition · 3.2",
-  "Desktop Edition · 3.2",
-  "Desktop Edition · 3.2"
+  "Desktop Edition · 4.0.1",
+  "Desktop Edition · 4.0.1",
+  "Desktop Edition · 4.0.1"
  ],
  "insights": [
   "Analiz ve hedefler",

@@ -16,7 +16,12 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm test
-      - run: npm run package:windows -- release
+      - name: Build portable archive and installer
+        shell: pwsh
+        run: |
+          $env:HOURFORGE_ISCC = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path -LiteralPath $env:HOURFORGE_ISCC)) { throw 'Inno Setup 6 is required' }
+          npm run package:windows -- release
       - uses: actions/upload-artifact@v7
         with:
           name: hourforge-release

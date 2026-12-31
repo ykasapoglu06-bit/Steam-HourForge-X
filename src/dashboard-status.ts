@@ -8,7 +8,6 @@ function splitAccount(state: Readonly<AccountState>) {
   } = state;
   return {
     summary: { ...summary, libraryCount: library?.length ?? 0, events: [] as AccountState["events"] },
-    events,
     detail: {
       library, queue, cardQueue, eligibleCardQueue, manualGames, achievements,
       completedGoalIds, hourGoals, goalPace, gameOrder, qrCode,
@@ -24,10 +23,30 @@ interface DashboardStatus {
   detail?: AccountParts["detail"];
 }
 
+type NotificationSummary = Pick<AccountState, 'name' | 'label' | 'events'>;
+
+function recentEvents(states: readonly Readonly<AccountState>[], accounts: NotificationSummary[], alertsOnly=false) {
+  const recent = states.flatMap(({ events = [] }, i) => events.map(event => ({i, event})));
+  recent.sort((a, b) => b.event.at - a.event.at);
+  for (const { i, event } of recent.slice(0, 100)) {
+    if (alertsOnly && !['goalReached','cardsEmpty','disconnected'].includes(event.kind)) continue;
+    accounts[i]!.events.push(event);
+  }
+}
+
 export function createStatusReader() {
   // A browser can stay open across a dashboard restart.
   const instance = randomUUID();
-  return (states: readonly Readonly<AccountState>[], params = new URLSearchParams()): DashboardStatus => {
+  return (states: readonly Readonly<AccountState>[], params = new URLSearchParams()): DashboardStatus | {
+    accounts: NotificationSummary[], selected: null, revision: null, detail?: never
+  } => {
+    // Minimized windows only need the same alert history as the full dashboard.
+    // Don't serialize a library, queues or QR challenges while the panel is hidden.
+    if (params.get('background') === '1') {
+      const accounts: NotificationSummary[] = states.map(({name,label}) => ({name,label,events:[]}));
+      recentEvents(states, accounts, true);
+      return {accounts, selected:null, revision:null};
+    }
     const parts = states.map(splitAccount);
     const accounts = parts.map(part => part.summary);
     const requested = params.get("selected");
@@ -35,9 +54,7 @@ export function createStatusReader() {
     if (!current) return { accounts, selected: null, revision: null };
 
     // The health view shows the latest 100 events across all accounts.
-    const recent = parts.flatMap(({ summary, events }) => events.map(event => ({ summary, event })));
-    recent.sort((a, b) => b.event.at - a.event.at);
-    for (const { summary, event } of recent.slice(0, 100)) summary.events.push(event);
+    recentEvents(states, accounts);
 
     // AccountState is mutable, including nested rows. Inspect only the selected
     // account's detail and keep no copies of libraries or QR codes between polls.

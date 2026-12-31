@@ -81,22 +81,43 @@ it('renders a localized desktop, switches modes, saves order and deduplicates al
     const a={name:'sample',label:'Test',status:'farming',gamesPlaying:[1],connectedSince:1,mode:'hours',
       priorityGames:[],gameOrder:[],rotationMinutes:30,library:games,queue:[],cardQueue:[],manualGames:[],
       hourGoals:{1:240},goalPace:{1:30},events:[] as any[]};
-    const posts:any[]=[],timers:Function[]=[];
+    const posts:any[]=[],timers:Function[]=[],reads:string[]=[];
     const fetch=async(path:string,options:any)=>{
       if(options?.method==='POST'){
         const body=JSON.parse(options.body);posts.push({path,body});
         if(body.preferences)Object.assign(a,body.preferences);
         return Response.json({ok:true});
       }
+      reads.push(path);
+      if(path==='/api/status?background=1'){
+        const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
+        return Response.json({version,accounts:[{name:a.name,label:a.label,events:a.events}]});
+      }
       return Response.json({accounts:[a]});
     };
-    for(const [key,value] of Object.entries({window,document,fetch,localStorage:window.localStorage,setInterval:(fn:Function)=>timers.push(fn)}))vi.stubGlobal(key,value);
+    const clear=vi.fn();
+    for(const [key,value] of Object.entries({window,document,fetch,localStorage:window.localStorage,clearInterval:clear,setInterval:(fn:Function)=>timers.push(fn)}))vi.stubGlobal(key,value);
     window.localStorage.setItem('steam-hourforge-x.saved.sample',JSON.stringify(Array.from({length:32},(_,i)=>i+100)));
     window.localStorage.setItem('steam-hourforge-x.saved.other','[2]');
     vi.resetModules();
     // @ts-expect-error Browser ES module.
     await import('../ui/app.js');
     await vi.waitFor(()=>expect(postMessage).toHaveBeenCalledWith('ready'));
+    expect($('windowsStartRow').hidden).toBe(true);
+    receive({data:'startup:off'});
+    expect($('windowsStartRow').hidden).toBe(false);
+    click('#windowsStart');
+    expect(postMessage).toHaveBeenCalledWith('startup:on');
+    expect($('windowsStart').disabled).toBe(true);
+    receive({data:'startup:on'});
+    expect($('windowsStart').checked).toBe(true);
+    click('#windowsStart');
+    expect(postMessage).toHaveBeenCalledWith('startup:off');
+    receive({data:'startup:conflict'});
+    expect($('windowsStart').disabled).toBe(true);
+    expect($('windowsStartInfo').textContent.length).toBeGreaterThan(20);
+    receive({data:'startup:off'});
+    expect($('windowsStart').disabled).toBe(false);
     click('#miniToggle');expect(postMessage).toHaveBeenCalledWith('mini');receive({data:'mini'});
     expect($('compact').hidden).toBe(false);expect($('miniGoal').textContent).toContain('3 gün');
     receive({data:'full'});expect($('compact').hidden).toBe(true);
@@ -167,5 +188,20 @@ it('renders a localized desktop, switches modes, saves order and deduplicates al
     expect(postMessage.mock.calls.filter(([msg])=>msg.startsWith('notify:'))).toHaveLength(1);
     click('#bell');expect($('notices').children).toHaveLength(3);
     click('#markRead');expect($('unread').hidden).toBe(true);
+    const timerCount=timers.length;
+    receive({data:'background'});receive({data:'background'});
+    expect(clear).toHaveBeenCalledTimes(2);
+    expect(timers).toHaveLength(timerCount+1);
+    a.events.unshift({kind:'disconnected',at:Date.now()+500,detail:''});
+    await timers.at(-1)!();
+    expect(reads.at(-1)).toBe('/api/status?background=1');
+    expect(postMessage.mock.calls.filter(([msg])=>msg.startsWith('notify:'))).toHaveLength(2);
+    receive({data:'foreground'});
+    await vi.waitFor(()=>expect($('notices').children).toHaveLength(4));
+    expect(timers).toHaveLength(timerCount+3);
+    expect(postMessage.mock.calls.filter(([msg])=>msg.startsWith('notify:'))).toHaveLength(2);
+    click('#trayAlerts');
+    receive({data:'background'});
+    expect(timers).toHaveLength(timerCount+3);
   }finally{window.close();}
 });

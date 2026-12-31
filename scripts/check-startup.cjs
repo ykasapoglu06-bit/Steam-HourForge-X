@@ -10,3 +10,7 @@ execFileSync(compiler,['/nologo','/platform:x64','/codepage:65001','/main:Startu
   ...['System.Management.dll','System.Drawing.dll','System.Windows.Forms.dll','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll'].map(name=>'/reference:'+name),
   path.join(root,'native','Start.cs'),path.join(root,'tests','StartupChecks.cs')],options);
 execFileSync(file,[],options);
+if(process.argv.includes('--zero')){
+  execFileSync(path.join(root,'Start.exe'),['--check-zero'],{...options,timeout:65000});
+  console.log('Zero UI boot and WebView restore passed');
+}

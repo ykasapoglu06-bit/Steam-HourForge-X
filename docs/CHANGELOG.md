@@ -1,5 +1,81 @@
 # Changelog / Değişiklikler
 
+## 4.0.1 · Compatibility and cleanup
+
+### English
+
+- Corrected dependency resolution for the Steam binary parser and Protobuf. Both clean source and Windows builds check the required versions. Updated tsx.
+- Saving account groups no longer stacks dashboard timers. Leaving Studio cancels queued group actions. Restored schedules apply immediately.
+- Closing the last approved phone connection now stops the remote listener. Ignore stale pairing requests and suspend device polling when hidden.
+
+### Türkçe
+
+- Steam veri okuyucusu ile Protobuf için uyumlu bağımlılıklar ayrıldı. Kaynak ve Windows paketleri derlenirken sürümler denetleniyor. tsx güncellendi.
+- Grup ayarlarını kaydederken zamanlayıcıların birikmesi önlendi. Studio kapatıldığında sırada bekleyen grup komutları iptal ediliyor. Geri yüklenen takvim hemen uygulanıyor.
+- Son telefonun erişimi kaldırıldığında servis kapanıyor. Eski eşleştirme yanıtları yok sayılıyor. Gizli panelde cihaz sorguları bekliyor.
+
+## 4.0.0 · Next Generation
+
+### English
+
+- Open Studio to group accounts, change their order, schedule weekly activity, filter games and save named lists.
+- Compare measured activity, view the yearly calendar, top games and achievement checks. Export CSV, Excel XML, a printable report and a custom PNG.
+- New palettes, wallpaper, scaling, collapsible sidebar, privacy blur, panel PIN and verified transfers. Sign in again on a new machine.
+- Optional HTTPS phone control on a private interface with QR pairing and desktop confirmation. Disabled by default.
+- Windows startup delay, mini sizes, tray controls, connection progress, alternate port, file checks and local Setup repair.
+
+### Türkçe
+
+- Studio üzerinden hesapları grupla, sıralamayı değiştir, haftalık program oluştur ve oyunları koleksiyonlara kaydet.
+- Yıllık takvimi, en çok oynanan oyunları ve başarım ölçümlerini incele. CSV, Excel XML, yazdırılabilir rapor ve özel PNG oluştur.
+- Yeni renkler, duvar kâğıdı, ölçeklendirme, dar menü, gizlilik bulanıklığı, panel PIN’i ve doğrulamalı aktarım eklendi. Yeni cihazda yeniden oturum aç.
+- İsteğe bağlı telefon kontrolü özel ağ arayüzünde HTTPS, QR ve bilgisayar onayıyla çalışır. Varsayılan olarak kapalıdır.
+- Windows giriş gecikmesi, mini boyutlar, tepsi komutları, bağlantı ilerlemesi, alternatif port, dosya kontrolü ve yerel kurulum onarımı eklendi.
+
+## 3.5.0 · Performance
+
+### English
+
+- Windows startup goes straight to the tray by default when Start with Windows is enabled. Disable Zero UI in Health to open the panel instead. Manual launch opens the panel.
+- Desktop logins start 1.8 seconds apart. Closing to the tray releases unused view caches. Battery power and high system CPU load can slow down UI polling.
+- Health shows backend memory growth warnings after sustained increases. While the panel is active, check the WebView HTTP cache every 15 minutes and request eviction above 128 MiB.
+
+### Türkçe
+
+- Windows ile başlat açıkken Zero UI varsayılan olarak doğrudan tepside başlar. Sağlık bölümünden kapatılabilir. Elle başlatınca panel açılır.
+- Masaüstü girişleri 1,8 saniye arayla başlar. Gizlenen panelin kullanılmayan kütüphane önbelleği bırakılır. Pilde ve yüksek CPU yükünde panel daha seyrek güncellenebilir.
+- Sağlık bölümü uzun süre artan sunucu belleğini bildirir. Panel açıkken HTTP önbelleği 15 dakikada bir denetlenir ve 128 MiB üzerinde WebView üzerinden temizlenir.
+
+## 3.4.0 · Desktop Edition
+
+### English
+
+- Per-user Windows setup, daily GitHub release checks and verified installer download on request.
+- Health tools, daily settings snapshots, staggered retries on network recovery and optional Ultra Eco when closing to the tray.
+- Insights adds charts, account comparisons, unplayed titles, achievement progress and local Wrapped exports. Game minutes can overlap. History begins with successful paired Steam measurements.
+- Custom shortcuts, animated lighting, mini panel transparency, status badges and alert controls.
+
+### Türkçe
+
+- Kullanıcıya özel Windows kurulumu, günlük GitHub sürüm kontrolü ve isteğe bağlı doğrulanmış kurulum indirmesi.
+- Sağlık araçları, günlük ayar yedekleri, ağ geri geldiğinde kademeli deneme ve tepsiye kapatırken isteğe bağlı Ultra Eco.
+- Analiz bölümüne grafikler, hesap karşılaştırma, oynanmamış oyunlar, başarım ilerlemesi ve yerel Wrapped raporları eklendi. Eşzamanlı oyun süreleri toplanır. Geçmiş iki başarılı Steam ölçümüyle başlar.
+- Kısayollar, hareketli arka plan, mini panel saydamlığı, durum simgeleri ve bildirim denetimleri.
+
+## 3.3.0 · Desktop Edition
+
+### English
+
+- Start HourForge at Windows sign-in from Accounts or the tray menu. The shortcut belongs to the current Windows user.
+- Reduce background dashboard refreshes and memory use when minimized. Keep Steam connections and optional notifications active.
+- Show **Sign in** on restored account cards without a local login. Avoid redundant file writes and clean up temporary test and packaging folders.
+
+### Türkçe
+
+- Hesaplar veya sistem tepsisi menüsünden **Windows ile başlat** seçeneğini açabilirsin. Kısayol geçerli Windows kullanıcısına aittir.
+- Pencere küçüldüğünde panel daha az sorgu yapar ve düşük bellek moduna geçer. Steam bağlantıları ve isteğe bağlı bildirimler çalışmaya devam eder.
+- Yerel oturumu olmayan hesap kartlarına **Giriş yap** eklendi. Tekrarlanan disk yazımları azaltıldı. Geçici test ve paketleme klasörleri işlem bitince temizlenir.
+
 ## 3.2.1 · Desktop Edition
 
 ### English

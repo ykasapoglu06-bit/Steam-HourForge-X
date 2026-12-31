@@ -53,6 +53,21 @@ describe("SteamAccount", () => {
       expect(persistTokenMock).toHaveBeenCalledWith(join(dir,'tokens','one.txt'),'approved','demo');
     } finally {approve?.();await manager.stopAll();authenticateMock.mockReset();rmSync(dir,{recursive:true,force:true});}
   });
+  it('holds pending reconnects while offline and staggers one retry after recovery',async()=>{
+    vi.useFakeTimers();
+    const cfg=ConfigSchema.parse({accounts:[{name:'network',games:[440]}]});
+    const account=new SteamAccount(cfg.accounts[0]!,cfg.settings),a=account as any;
+    a.state.needsSignIn=false;
+    const login=vi.spyOn(a,'logOn').mockResolvedValue();
+    a.scheduleReconnect();account.network(false,0);
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(login).not.toHaveBeenCalled();
+    account.network(true,4000);account.network(true,4000);
+    await vi.advanceTimersByTimeAsync(5499);
+    expect(login).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(login).toHaveBeenCalledOnce();
+  });
   it('respects the minimum request gap when scheduling a reconnect',async()=>{
     vi.useFakeTimers();
     const config=ConfigSchema.parse({accounts:[{name:'gap',games:[440]}],settings:{minRequestGapMs:60000}});
@@ -808,6 +823,26 @@ describe('saved playtime state and goals',()=>{
    }finally{await account.stop();vi.restoreAllMocks();rmSync(dir,{recursive:true,force:true});}
  });
  function setup(name:string,games:(number|string)[]=['ALL']){const dir=mkdtempSync(join(tmpdir(),'hourforge-resume-'));const config=ConfigSchema.parse({accounts:[{name,games}],settings:{dataDirectory:dir}});const account=new SteamAccount(config.accounts[0]!,config.settings),a=account as any;a.allGames=Array.from({length:35},(_,i)=>i+1);Object.assign(a.state,{status:'farming',connectedSince:new Date(),library:a.allGames.map((appid:number)=>({appid,name:'Demo '+appid,playtimeMinutes:appid===1?120:0}))});vi.spyOn(a.client,'gamesPlayed').mockImplementation(()=>{});a.batchStartedAt=Date.now()-600000;return {dir,config,account,a};}
+ it('skips identical periodic checkpoints and retries after a failed save', async()=>{
+   const runtime=await import('../src/runtime-state.js');
+   const save=vi.spyOn(runtime,'saveRuntime');
+   const {dir,account,a}=setup('idle-snapshot');
+   try {
+     a.suspendedAt=Date.now();
+     account.checkpoint();
+     account.checkpoint(true);
+     expect(save).toHaveBeenCalledTimes(1);
+     a.record('paused');
+     save.mockImplementationOnce(()=>{throw Error('full');});
+     account.checkpoint(true);
+     expect(account.getState().runtimeError).toBe('CONFIG_SAVE_FAILED');
+     account.checkpoint(true);
+     expect(account.getState().runtimeError).toBeNull();
+     expect(save).toHaveBeenCalledTimes(3);
+     account.checkpoint();
+     expect(save).toHaveBeenCalledTimes(4);
+   } finally {save.mockRestore();rmSync(dir,{recursive:true,force:true});}
+ });
  it('combines desktop detection and Steam blocking without overriding a manual pause',()=>{
    vi.useFakeTimers();
    const {dir,account,a}=setup('desktop-mixed');

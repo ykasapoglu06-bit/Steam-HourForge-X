@@ -1,0 +1,22 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HourForge Remote</title>
+<style>body{background:#091323;color:#eaf4ff;font:16px system-ui;max-width:520px;margin:auto;padding:22px}b{color:#6ae4ff}button,article{background:#13273d;color:inherit;border:1px solid #2f4961;border-radius:16px;padding:16px;margin:6px 0}button{width:48%;font-weight:bold}p{line-height:1.6}small{color:#9fb7d1;display:block;margin-top:6px}</style>
+<b>HOURFORGE X / REMOTE</b><h1>Kontrol · Control</h1><p id="statusLine"></p><div hidden id="actions"><button data-op="pause">Duraklat · Pause</button> <button data-op="resume">Devam · Resume</button></div><main></main>
+<script>
+let ticket=location.hash.slice(1),key=sessionStorage.device||'',code='';
+history.replaceState(null,'','/');
+const out=document.querySelector('p'),main=document.querySelector('main'),buttons=document.querySelector('#actions');
+const send=(op,k=key)=>fetch('/'+op,{method:'POST',headers:{Authorization:'Bearer '+k}});
+async function refresh(){
+ try{
+ if(ticket){const r=await send('pair',ticket);ticket='';if(!r.ok)throw Error();const result=await r.json();code=result.code;key=sessionStorage.device=result.key;}
+ const r=await send('status');
+ if(r.status===202){out.textContent='PC onayı / Confirm on PC · '+code;return;}
+ if(!r.ok)throw Error();
+ const data=await r.json();out.textContent='Server RAM · '+data.mem+' MiB';buttons.hidden=false;main.replaceChildren();
+ for(const a of data.accounts){const item=document.createElement('article');item.textContent='#'+a.index+' · '+a.status+' · '+a.active+' 🎮';
+ for(const e of a.events){const line=document.createElement('small');line.textContent=new Date(e.at).toLocaleTimeString()+' · '+e.kind;item.append(line);}main.append(item);}
+ }catch{buttons.hidden=true;main.replaceChildren();out.textContent='Bağlantı yok · Reconnect with QR';}
+}
+buttons.onclick=async e=>{if(e.target.dataset.op){const r=await send(e.target.dataset.op);if(r.ok)refresh();else out.textContent='Tekrar dene / Retry';}};
+refresh();setInterval(refresh,5000);
+</script></html>

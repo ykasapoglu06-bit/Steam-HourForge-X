@@ -63,6 +63,20 @@ it('restores matching settings, keeps sign-in configuration local and adds new e
  const {manager,file}=setup();const backup=manager.backup();backup.accounts[0]!.label='Restored';backup.accounts[0]!.manualPaused=true;backup.accounts[0]!.hourGoals={'620':600};backup.accounts.push({...backup.accounts[0]!,name:'new',label:'New'});
  await manager.restoreBackup(backup,true);const saved=JSON.parse(readFileSync(file,'utf8'));expect(saved.accounts[0]).toMatchObject({label:'Restored',password:'secret',accountName:'private-login',manualPaused:true,hourGoals:{620:600}});expect(saved.accounts[1]).toMatchObject({enabled:false,loginMethod:'credentials'});expect(saved.accounts[1].password).toBeUndefined();expect(manager.getStates().map(a=>a.status)).toEqual(['offline','offline']);expect(manager.getStates()[0]!.manualPaused).toBe(true);
 });
+it('marks new imports as requiring sign-in and avoids retry timers when no login was supplied',async()=>{
+ const {manager}=setup(),backup=manager.backup();
+ backup.accounts[0]!.name='fresh';
+ backup.accounts[0]!.label='Fresh';
+ await manager.restoreBackup(backup,true);
+ expect(manager.getStates()[0]?.needsSignIn).toBe(false);
+ expect(manager.getStates()[1]).toMatchObject({needsSignIn:true,enabled:false,status:'offline'});
+ const fresh=(manager as any).accounts[1];
+ await fresh.start();
+ try {
+   expect(fresh.getState().needsSignIn).toBe(true);
+   for(const key of ['refreshTimer','checkpointTimer','logOnTimer','libraryTimer'])expect(fresh[key]).toBeNull();
+ } finally {await fresh.stop();}
+});
 it('does not apply a backup or call stop when its disk save fails',async()=>{
  const {manager,file}=setup();const before=readFileSync(file,'utf8'),backup=manager.backup();backup.accounts[0]!.label='Failed';const old=(manager as any).accounts[0];const stop=vi.spyOn(old,'stop');vi.spyOn(manager as any,'save').mockImplementationOnce(()=>{throw new Error('CONFIG_SAVE_FAILED');});await expect(manager.restoreBackup(backup,true)).rejects.toThrow('CONFIG_SAVE_FAILED');expect(stop).not.toHaveBeenCalled();expect(manager.getStates()[0]!.label).toBe('Original');expect(readFileSync(file,'utf8')).toBe(before);
 });

@@ -8,6 +8,9 @@ const read = (name: string) =>
 
 it("ships matching, versioned Windows launchers and a verified local runtime", () => {
   const version = JSON.parse(read("package.json")).version;
+  expect(read("ui/labels.js")).toContain('Desktop Edition · '+version.split('.').slice(0,2).join('.'));
+  expect(read("ui/index.html")).toContain('Steam HourForge X '+version);
+  expect(read("ui/app.js")).toContain("const APP_VERSION='"+version+"'");
   const bootstrap = read("scripts/setup-node.bat");
   const distribution = /NODE_DIST=(node-v[\d.]+-win-x64)/.exec(bootstrap)?.[1];
   expect(distribution).toBeTruthy();

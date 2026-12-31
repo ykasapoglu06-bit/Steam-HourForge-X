@@ -41,6 +41,8 @@ export interface LibraryGame {
   appid: number;
   name: string;
   playtimeMinutes: number;
+  playtimeKnown?: boolean;
+  genre?:string;
   waitReason: "active" | "paused" | "offline" | "goal" | "cards" | "full" | "unselected" | "group";
   /** One-based queue position, including the current group. */
   waitGroup?: number;
@@ -60,6 +62,9 @@ export interface AccountState {
   gameOrder:number[];
   goalPace:Record<string,number>;
   hasCustomProfile:boolean;
+  refreshMicros?:number;
+  sessionUntil?:number;
+  schedulePaused?:boolean;
   pauseReason:'manual'|'local'|'steam'|null;
   playingAppId:number|null;
   name: string;
@@ -100,6 +105,7 @@ export interface AccountState {
   displayName: string | null;
   vanityUrl: string | null;
   loginMethod: 'credentials'|'qr';
+  needsSignIn?: boolean;
   authPhase: 'idle'|'credentials'|'qr'|'guard'|'steam';
   authChallenge: AuthChallenge|null;
   authError: string|null;
@@ -154,6 +160,7 @@ export class SteamAccount extends EventEmitter {
   private suspendedAt:number|null=null;
   private savedRemainingMs:number|null=null;
   private checkpointTimer:ReturnType<typeof setInterval>|null=null;
+  private lastSnapshot?:{group:number;cursorAppid?:number;remainingMs:number;manualPaused:boolean;events:AccountState['events']};
   private steamBlocked = false;
   private localGame=0;
   private otherGame=0;
@@ -201,7 +208,8 @@ export class SteamAccount extends EventEmitter {
       dataDirectory: `${settings.dataDirectory}/steam/${config.name}`,
       enablePicsCache: true,
       renewRefreshTokens: true,
-      autoRelogin: true,
+      // A second retry loop bypasses network and rate-limit delays.
+      autoRelogin: false,
     });
 
     this.state = {
@@ -219,6 +227,7 @@ export class SteamAccount extends EventEmitter {
       libraryCheckedAt: null,
       libraryError: null,
       steamAccountName: saved?.accountName ?? null,
+      needsSignIn: !tokenError && !saved && !config.password,
       status: tokenError ? "error" : "offline",
       steamId: null,
       gamesPlaying: config.games.includes("ALL") ? [] : config.games.slice(0, MAX_SIMULTANEOUS_GAMES),
@@ -242,6 +251,7 @@ export class SteamAccount extends EventEmitter {
       cardSessionDrops:0,cardStartedAt:null,
     };
 
+    if(saved?.refreshToken)this.expiry(saved.refreshToken);
     const savedRuntime=readRuntime(settings.dataDirectory,config.name);
     if(savedRuntime){this.batchIndex=savedRuntime.group;this.savedRemainingMs=Math.min(savedRuntime.remainingMs,this.state.rotationMinutes*60000);this.state.events=savedRuntime.events;}
     if (config.balancedRotation && savedRuntime?.cursorAppid) this.rotatingOrder = [savedRuntime.cursorAppid];
@@ -371,6 +381,8 @@ export class SteamAccount extends EventEmitter {
         return {
           appid,
           name: names[appid] || app?.name || licenseNames.get(appid) || manualNames.get(appid) || old?.name || `App ${appid}`,
+          genre:String((this.client.picsCache?.apps?.[appid]?.appinfo?.common as any)?.primary_genre??''),
+          playtimeKnown: minutes!==null,
           playtimeMinutes: minutes ?? old?.playtimeMinutes ?? 0,
           playtimeDeltaMinutes: delta, measuredAt: delta === null ? null : now,
           waitReason: "offline"
@@ -453,7 +465,7 @@ export class SteamAccount extends EventEmitter {
       cleanupRelease();
       this.state.lastReportedAt=null;
       this.samFinishedAt=Date.now();
-      this.state.isPaused=this.state.manualPaused||this.steamBlocked||!!this.localGame;
+      this.state.isPaused=!!this.state.schedulePaused||this.state.manualPaused||this.steamBlocked||!!this.localGame;
       if(wasStarted&&!this.shuttingDown){await this.start();const until=Date.now()+10000;while(!this.state.connectedSince&&this.state.status==='connecting'&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));}
     }
     }finally{this.state.samBusy=false;this.refreshGames();}
@@ -461,7 +473,9 @@ export class SteamAccount extends EventEmitter {
 
   async logout():Promise<void> {
     await this.stop();
+    delete this.state.sessionUntil;
     clearSavedToken(this.config.name,this.settings.dataDirectory);
+    this.state.needsSignIn=true;
     this.config.password=undefined;this.config.sharedSecret=undefined;this.config.accountName=undefined;this.config.loginMethod='credentials';this.state.loginMethod='credentials';
     this.config.useEnvCredentials=undefined;
     this.resetProfile();
@@ -554,17 +568,26 @@ export class SteamAccount extends EventEmitter {
   }
   private thawClock(){if(this.suspendedAt!==null){if(this.batchStartedAt)this.batchStartedAt+=Date.now()-this.suspendedAt;this.suspendedAt=null;}}
   private record(kind:string,detail=''){this.state.events.unshift({at:Date.now(),kind,detail:detail.slice(0,200)});this.state.events=this.state.events.slice(0,100);}
-  checkpoint(){
+  checkpoint(periodic=false){
     const end=this.suspendedAt??Date.now();
     const remaining=this.batchStartedAt?Math.max(0,this.state.rotationMinutes*60000-(end-this.batchStartedAt)):(this.savedRemainingMs??this.state.rotationMinutes*60000);
     try {
-      saveRuntime(this.settings.dataDirectory, this.config.name, {
+      const snapshot={
         group: Math.max(0, this.batchIndex),
         cursorAppid: this.state.balancedRotation ? this.rotatingOrder[0] : undefined,
         remainingMs: Math.min(remaining, this.state.rotationMinutes * 60000),
         manualPaused: this.state.manualPaused,
         events: this.state.events
-      });
+      };
+      // record() replaces the event array. A paused account can otherwise
+      // rewrite the same file every 30 seconds for the entire session.
+      const previous=this.lastSnapshot;
+      if(periodic && !this.state.runtimeError && previous &&
+        previous.group===snapshot.group && previous.cursorAppid===snapshot.cursorAppid &&
+        previous.remainingMs===snapshot.remainingMs && previous.manualPaused===snapshot.manualPaused &&
+        previous.events===snapshot.events)return;
+      saveRuntime(this.settings.dataDirectory,this.config.name,snapshot);
+      this.lastSnapshot=snapshot;
       this.state.runtimeError = null;
     }
     catch{this.state.runtimeError='CONFIG_SAVE_FAILED';}
@@ -579,14 +602,40 @@ export class SteamAccount extends EventEmitter {
     persist?.({...this.config,hourGoals:goals,goalPace:pace});this.config.goalPace=pace;this.state.goalPace=pace;
     this.config.hourGoals=goals;this.state.hourGoals={...goals};this.record('goal',String(appid));this.refreshGames();this.checkpoint();
   }
+  setGoals(ids:number[],minutes:number|null,persist:(next:AccountConfig)=>void){
+    if(this.state.samBusy)throw Error('REQUEST_BUSY');
+    const owned=new Set(this.state.library.map(g=>g.appid));
+    if(!ids.length||ids.some(id=>!owned.has(id)))throw Error('PRIORITY_NOT_OWNED');
+    if(minutes!==null&&(!Number.isSafeInteger(minutes)||minutes<1||minutes>60000000))throw Error('INVALID_SETTINGS');
+    const hourGoals={...this.config.hourGoals},goalPace={...this.config.goalPace};
+    for(const id of ids){
+      if(minutes===null){delete hourGoals[id];delete goalPace[id];}
+      else{hourGoals[id]=minutes;goalPace[id]??=120;}
+    }
+    persist({...this.config,hourGoals,goalPace});
+    Object.assign(this.config,{hourGoals,goalPace});Object.assign(this.state,{hourGoals,goalPace});
+    this.refreshGames();this.checkpoint();
+  }
   localGameChanged(appid:number) {
     if(this.localGame===appid||this.stopped)return;
     this.localGame=appid;
     this.syncPause();
   }
 
+  private expiry(token:string){
+    delete this.state.sessionUntil;
+    try{
+      const exp=JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString()).exp;
+      if(Number.isSafeInteger(exp)&&exp>0&&exp<1e11)this.state.sessionUntil=exp*1000;
+    }catch{/* Opaque session tokens do not expose an expiry. */}
+  }
+  schedule(blocked:boolean){
+    if(!!this.state.schedulePaused===blocked)return;
+    if(blocked)this.freezeClock();
+    this.state.schedulePaused=blocked;this.syncPause();
+  }
   private syncPause(){
-    const paused=this.state.manualPaused||this.steamBlocked||!!this.localGame;
+    const paused=!!this.state.schedulePaused||this.state.manualPaused||this.steamBlocked||!!this.localGame;
     this.state.isPaused=paused;
     if(!this.state.connectedSince||!['farming','paused'].includes(this.state.status)||this.state.samBusy)return;
     if(paused&&this.state.status==='farming'){
@@ -612,7 +661,7 @@ export class SteamAccount extends EventEmitter {
   resume(): void {
     this.config.manualPaused=false;
     this.state.manualPaused = false;
-    this.state.isPaused = this.steamBlocked || !!this.localGame;
+    this.state.isPaused = !!this.state.schedulePaused || this.steamBlocked || !!this.localGame;
     this.record('resumed');this.checkpoint();
     if (this.state.status === "paused" && !this.state.isPaused) {
       this.updateState({ status: "farming" });
@@ -670,8 +719,11 @@ export class SteamAccount extends EventEmitter {
     this.lastSentGames=[];
     await this.logOn();
     if (generation !== this.sessionGeneration) return;
-    if (this.wasSkipped || this.stopped) { this.started = false; return; }
-    this.checkpointTimer=setInterval(()=>this.checkpoint(),30000);
+    if (this.wasSkipped || this.stopped || (this.state.status==='offline' && this.state.needsSignIn)) {
+      this.started = false;
+      return;
+    }
+    this.checkpointTimer=setInterval(()=>this.checkpoint(true),30000);
     this.logOnTimer = setInterval(() => this.logOn(), this.settings.logOnIntervalMs);
     this.refreshTimer = setInterval(() => this.refreshGames(), this.settings.refreshGamesIntervalMs);
     this.libraryTimer = setInterval(() => {
@@ -681,7 +733,7 @@ export class SteamAccount extends EventEmitter {
 
   async shutdown():Promise<void>{
     this.shuttingDown=true;
-    this.checkpoint();await this.stop({preservePause:true});
+    await this.stop({preservePause:true});
   }
 
   private invalidateSession(): void {
@@ -689,7 +741,7 @@ export class SteamAccount extends EventEmitter {
     this.resetSamples();
     this.state.connectedSince=null;
     this.steamBlocked=false;this.otherGame=0;
-    this.state.isPaused=this.state.manualPaused||!!this.localGame;
+    this.state.isPaused=!!this.state.schedulePaused||this.state.manualPaused||!!this.localGame;
     this.state.lastReportedAt=null;
     this.state.libraryRefreshing=false;
     this.ownershipReady=false;
@@ -716,7 +768,7 @@ export class SteamAccount extends EventEmitter {
     this.state.qrExpiresAt = null;
     this.state.lastReportedAt=null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer=null;
+    this.reconnectTimer=null;this.retryPending=false;
     if (this.logOnTimer) clearInterval(this.logOnTimer);
     if (this.refreshTimer) clearInterval(this.refreshTimer);
     if(this.libraryTimer)clearInterval(this.libraryTimer);
@@ -744,6 +796,11 @@ export class SteamAccount extends EventEmitter {
     if (this.stopped) return;
     if (this.wasSkipped || this.isAuthenticating) return;
     if (["connecting","online","farming","paused"].includes(this.state.status)) return;
+    if(!this.loginAttempt&&this.reconnectTimer)return;
+    if(this.offlineNetwork&&!this.loginAttempt){
+      if(!this.state.needsSignIn)this.retryPending=true;
+      return;
+    }
     if (Date.now() - this.lastLogOnTime < this.settings.minRequestGapMs) return;
     if (Date.now() < this.rateLimitedUntil) return;
 
@@ -770,7 +827,10 @@ export class SteamAccount extends EventEmitter {
       this.updateState({ status: "error", lastError: TOKEN_ERROR, authError: TOKEN_ERROR, authPhase: "idle" });
       return;
     }
-    if(login.loginMethod==='credentials'&&!login.password&&!saved){this.updateState({status:'offline',authPhase:'idle'});return;}
+    if(login.loginMethod==='credentials'&&!login.password&&!saved){
+      this.updateState({status:'offline',authPhase:'idle',needsSignIn:true});
+      return;
+    }
     this.updateState({ status: "connecting",lastError:null,authError:null,authPhase:saved?'steam':login.loginMethod });
     this.lastLogOnTime = Date.now();
     this.isAuthenticating = true;
@@ -825,7 +885,9 @@ export class SteamAccount extends EventEmitter {
         if(!previous||previous.toLowerCase()!==resolvedAccountName?.toLowerCase())this.resetProfile();
       }
       this.state.steamAccountName = resolvedAccountName??null;
+      this.state.needsSignIn=false;
       this.lastLogOnTime=Date.now();
+      this.expiry(refreshToken);
       this.client.logOn({ refreshToken });
     } catch (err) {
       if (this.stopped) return;
@@ -878,7 +940,7 @@ export class SteamAccount extends EventEmitter {
       this.state.authPhase='idle';
       this.state.authError=null;
       if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-      this.reconnectTimer=null;
+      this.reconnectTimer=null;this.retryPending=false;
       this.backoffMs = 5_000;
       const steamName = this.state.steamAccountName ?? this.config.accountName ?? null;
       const steamId = this.client.steamID?.getSteamID64() ?? null;
@@ -907,8 +969,8 @@ export class SteamAccount extends EventEmitter {
       if (this.stopped || generation!==this.sessionGeneration) return;
       if(this.currentGame)this.localGame=this.currentGame(steamId);
       this.updateState({
-        status: this.state.manualPaused || this.steamBlocked || this.localGame ? "paused" : "farming",
-        isPaused:this.state.manualPaused||this.steamBlocked||!!this.localGame,
+        status: this.state.schedulePaused || this.state.manualPaused || this.steamBlocked || this.localGame ? "paused" : "farming",
+        isPaused:!!this.state.schedulePaused||this.state.manualPaused||this.steamBlocked||!!this.localGame,
         steamAccountName: steamName,
         steamId,
         lastError: null,
@@ -965,6 +1027,7 @@ export class SteamAccount extends EventEmitter {
           // Only an explicit logout may clear a slot we can no longer read.
           const path = join(this.settings.dataDirectory, "tokens", `${this.config.name}.txt`);
           if (readSavedToken(path)) clearSavedToken(this.config.name, this.settings.dataDirectory);
+          this.state.needsSignIn=!this.config.password;
         } catch {
           this.updateState({status: "error", lastError: TOKEN_ERROR, authError: TOKEN_ERROR, authPhase: "idle"});
           return;
@@ -985,9 +1048,11 @@ export class SteamAccount extends EventEmitter {
     });
 
     this.client.on("refreshToken", (token: string) => {
+      this.expiry(token);
       if (!token || this.stopped) return;
       try {
         persistToken(join(this.settings.dataDirectory, "tokens", `${this.config.name}.txt`), token, this.state.steamAccountName ?? undefined);
+        this.state.needsSignIn=false;
       } catch {
         this.updateState({ lastError: TOKEN_ERROR });
         return;
@@ -1036,6 +1101,14 @@ export class SteamAccount extends EventEmitter {
   }
 
   private refreshGames(advance = false): void {
+    const start=process.cpuUsage();
+    try{this.syncGames(advance);}
+    finally{
+      const cpu=process.cpuUsage(start);
+      this.state.refreshMicros=cpu.user+cpu.system;
+    }
+  }
+  private syncGames(advance = false): void {
     const completed=new Set(this.state.library.filter(game=>this.config.hourGoals[String(game.appid)]&&game.playtimeMinutes>=this.config.hourGoals[String(game.appid)]!).map(game=>game.appid));
     for(const id of completed){
       if(this.completedGoals.has(id))continue;
@@ -1116,10 +1189,24 @@ export class SteamAccount extends EventEmitter {
     try {saveProfile(this.settings.dataDirectory,this.config.name,this.state);}catch{this.log.warn('Public profile cache could not be saved');}
   }
 
-  private scheduleReconnect(): void {
+  private offlineNetwork=false;
+  private retryPending=false;
+  network(up:boolean,stagger:number){
+    if(this.offlineNetwork===!up)return;
+    this.offlineNetwork=!up;
+    if(!up&&this.reconnectTimer){
+      clearTimeout(this.reconnectTimer);this.reconnectTimer=null;this.retryPending=true;
+    }
+    if(up&&this.retryPending){
+      this.retryPending=false;
+      if(!this.stopped&&!this.state.needsSignIn)this.scheduleReconnect(stagger+1500);
+    }
+  }
+  private scheduleReconnect(restored?:number): void {
+    if(this.offlineNetwork&&!this.stopped){this.retryPending=true;return;}
     if (this.stopped || this.reconnectTimer) return;
     this.backoffMs = Math.min(this.backoffMs * 2, SteamAccount.MAX_BACKOFF_MS);
-    const delay=Math.max(this.backoffMs,this.lastLogOnTime+this.settings.minRequestGapMs-Date.now(),this.rateLimitedUntil-Date.now());
+    const delay=Math.max(restored??this.backoffMs,this.lastLogOnTime+this.settings.minRequestGapMs-Date.now(),this.rateLimitedUntil-Date.now());
     this.log.info({ retryInSec: Math.ceil(delay / 1000) }, "Reconnecting...");
     this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; void this.logOn(); }, delay);
   }

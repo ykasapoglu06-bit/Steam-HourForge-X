@@ -1,6 +1,17 @@
 <img align="right" src="ui/logo.png" alt="" width="76">
 
-# Steam HourForge X 3.2 — Desktop Edition
+# Steam HourForge X 4.0 — Desktop Edition
+
+[![Windows için indir](https://img.shields.io/badge/Windows_x64-İndir-154d77?style=for-the-badge&logo=windows)](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest)
+![Downloads](https://img.shields.io/github/downloads/ykasapoglu06-bit/Steam-HourForge-X/total)
+
+Üst çubuktan **Studio**’yu aç. Hesapları grupla, haftalık takvimi kaydet, oyunları filtrele ve sonuçları raporla. **Koruma** bölümünden ayarları ve geçmişi aktarabilirsin. Telefonda kontrol için güvenilir ağda QR kodunu okut, sertifika parmak izini ve onay kodunu karşılaştır.
+
+[Yol haritası](docs/ROADMAP.md) · [Değişiklikler](docs/CHANGELOG.md) · [Tanıtım](docs/HourForge.gif)
+
+![Studio · Haftalık program](docs/schedule-tr.png)
+
+Windows x64 için Setup.exe dosyasını çalıştırın veya taşınabilir sürümü kullanın. Güncellemeden önce tepsi menüsünden çıkın. Sağlık bölümünde Ultra Eco, oyun modu, kısayollar, bildirimler ve sistem ölçümleri yer alır. Analiz bölümünde Steam Wrapped raporu oluşturabilirsiniz. Günlük yedekler data/automatic-backups altında tutulur. Oturumlar yedeğe dahil edilmez.
 
 **Steam oyunlarına saat hedefi koy, kalan kart haklarını takip et ve hesaplarını bilgisayarından yönet.**
 
@@ -13,7 +24,7 @@ Türkçe · [English](README.md) · [Steam HourForge X sitesi ve demo](https://y
 
 **[Windows sürümünü indir](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest)** · [Windows kurulumu](#windowsta-başla) · [Hata bildir](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/issues/new?template=bug_report.yml) · [Özellik öner](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/issues/new?template=feature_request.yml)
 
-![Steam HourForge X masaüstü paneli, örnek hesaplar](docs/desktop-dashboard.png)
+![Steam HourForge X masaüstü paneli, örnek hesaplar](docs/desktop-4-tr.png)
 
 Portal 2’yi 2 saat 30 dakika oynadıysan 4 saatlik hedefe 90 dakika kalır. Steam toplam süreyi 4 saat olarak bildirdiğinde HourForge oyunu sıradan çıkarır.
 
@@ -33,7 +44,15 @@ Portal 2’yi 2 saat 30 dakika oynadıysan 4 saatlik hedefe 90 dakika kalır. St
 | Profil kısayolları | Steam fotoğrafı, SteamID64, Steam2 ID ve özel profil yolunu gör; Steam ve beş hesap hizmetini aç. |
 | Yerel tercihler | Hesap etiketi, öncelikler, grup süresi ve dil seçimi hatırlanır. |
 
-## Masaüstünde 3.2
+## Windows ile başlatma ve kaynak kullanımı
+
+**Hesaplar → Windows ile başlat** seçeneği, geçerli Windows kullanıcısının Başlangıç klasörüne bir kısayol ekler. Ayarı sistem tepsisindeki HourForge menüsünden de değiştirebilirsin. Yeni kurulumlarda varsayılan olarak kapalıdır. Klasörü taşımadan önce bu ayarı kapatıp yeni konumda aç. Windows başlangıç uygulamalarında devre dışı bıraktıysan oradan da etkinleştir.
+
+Oturum açtığında panel görünür. Geçerli kayıtlı girişi olan etkin hesaplar bağlanır. Bağlantısını kestiğin hesaplar kapalı, duraklattıkların duraklatılmış kalır. Ayar yedeği Steam oturumu içermez. Farklı bir bilgisayarda her hesap kartında **Giriş yap** seçeneğini kullan.
+
+Pencereyi küçülttüğünde veya tepsiye indirdiğinde panel düşük bellek moduna geçer. Bildirimler açıksa panel 15 saniyede bir yalnızca bildirimleri kontrol eder. Kapalıysa panelin düzenli sorguları durur. Masaüstüne döndüğünde panel hemen yenilenir.
+
+## Kütüphane ve oyun sırası
 
 **Büyük kütüphaneler.** Kütüphanede ve profil sonuçlarında sayfa başına 60 oyun, tam sıralamada 40 grup gösterilir. Aralık menüsüyle doğrudan bir sayfaya geçebilirsin. Arama tüm sayfaları tarar. Bir sıra sonucuna tıklayınca eşleşen ilk grup açılır.
 

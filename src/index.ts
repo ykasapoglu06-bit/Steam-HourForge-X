@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import {Hub} from './hub.js';
+import {monitor} from './performance.js';
+import { Smart } from './smart.js';
 import { startupExitCode } from "./startup.js";
 import { createInterface } from "node:readline";
 import { ConfigSchema, loadConfig } from "./config.js";
@@ -20,11 +23,15 @@ async function main(): Promise<void> {
     const samples=sampleAccounts();
     manager.getStates=()=>samples;
   }
-  const dashboard = await startDashboard(manager, check ? 0 : 17321, () => { void shutdown('dashboard'); });
+  const smart=new Smart(manager,config.settings.dataDirectory);
+  const hub=check?undefined:new Hub(config.settings.dataDirectory,manager,smart);
+  const dashboard = await startDashboard(manager, check||desktop&&process.env.HOURFORGE_DYNAMIC==='1' ? 0 : 17321, () => { void shutdown('dashboard'); },check?undefined:a=>smart.action(a),hub);
+  hub?.start();
+  if(!check)smart.start();
   shutdown = createShutdown({
     stopAccounts: () => manager.stopAll(),
     stopHelpers: stopSamHelpers,
-    closeServer: () => { dashboard.close(); dashboard.closeAllConnections(); },
+    closeServer: () => { dashboard.close(); dashboard.closeAllConnections();hub?.close(); },
     exit: code => process.exit(code),
     report: message => log.info(message),
   });
@@ -36,13 +43,25 @@ async function main(): Promise<void> {
   if(!address||typeof address==='string')throw Error('NO_PORT');
   if(desktop){
     const channel=createInterface({input:process.stdin});
+    const panel=check?()=>{}:monitor(line=>process.stdout.write(line+'\n'));
     let launched=false;
+    let launchTimer:ReturnType<typeof setTimeout>|undefined;
     channel.on('close',()=>void shutdown('desktop'));
     channel.on('line',line=>{
-      if(line==='shutdown')void shutdown('desktop');
+      if(!check&&/^update \d+\.\d+\.\d+$/.test(line)){
+        void hub!.run({action:'pre-update'}).then(()=>smart.install(line.slice(7))).catch(()=>false).then(ok=>ok?void shutdown('desktop'):process.stdout.write('UPDATE_FAILED\n'));
+      }
+      if(!check&&(line==='network-up'||line==='network-down'))manager.network(line==='network-up');
+      if(line==='panel-on'||line==='panel-off')panel(line==='panel-on');
+      if(!check&&line==='panel-off'&&hub?.protected()){hub.lock();process.stdout.write('PANEL_LOCKED\n');}
+      if(!check&&line==='resume-network'){manager.network(false);manager.network(true);}
+      if(!check&&!hub?.protected()&&/^tray (pause|resume)$/.test(line))void manager.control('*',line.slice(5)).catch(()=>{});
+      if(line==='shutdown'){clearTimeout(launchTimer);void shutdown('desktop');}
       if(line==='launch' && !check && !launched){
         launched=true;
-        void manager.startAll().catch(()=>shutdown('startup',1));
+        const delay=Number(process.env.HOURFORGE_DELAY);
+        const launch=()=>void manager.startAll(1800).catch(()=>shutdown('startup',1));
+        if([15,30,60,120].includes(delay))launchTimer=setTimeout(launch,delay*1000).unref();else launch();
       }
       const match=/^game (\d{1,10}) (\d{1,10})$/.exec(line);
       if(match && !check)manager.localGame(Number(match[1]),Number(match[2]));

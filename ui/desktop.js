@@ -110,7 +110,7 @@ function setupTheme(){
   preferences();setTheme(read('theme','dark'));
 }
 
-export function setupDesktop({current,request,mutate,escape,selectAccount,toast,hours}){
+export function setupDesktop({current,request,mutate,escape,selectAccount,toast,hours,setBackground,smart,toolsX}){
   setupTheme();
   const icons=["M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z","M4 4v16M9 4v16M14 6l5 14","M3 20h18M6 16v-5M12 16V5M18 16V9","M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0","M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1","M3 20v-1a6 6 0 0 1 12 0v1M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 3 0 7M18 14q4 1 3 6","M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.2"];
   document.querySelectorAll('.rail nav button').forEach((button,i)=>{
@@ -127,7 +127,27 @@ export function setupDesktop({current,request,mutate,escape,selectAccount,toast,
     document.querySelector('.app-shell').hidden=on;
     if(on)$('expandApp').focus();else $('miniToggle').focus();
   };
+  const autoStart=$('windowsStart');
+  autoStart.onchange=()=>{
+    autoStart.disabled=true;
+    bridge()?.postMessage(autoStart.checked?'startup:on':'startup:off');
+  };
   bridge()?.addEventListener('message',event=>{
+    toolsX?.receive(event.data);smart?.receive(event.data);
+    if(event.data==='background'||event.data==='foreground'){
+      setBackground(event.data==='background');
+      return;
+    }
+    if(['startup:on','startup:off','startup:error','startup:conflict'].includes(event.data)){
+      const state=event.data.slice(8);
+      $('windowsStartRow').hidden=false;
+      autoStart.checked=state==='on';
+      autoStart.disabled=state==='error'||state==='conflict';
+      const info=$('windowsStartInfo');
+      info.dataset.i18n=state==='conflict'?'startupConflict':state==='error'?'startupError':'startupHelp';
+      info.textContent=t(info.dataset.i18n);
+      return;
+    }
     if(current()?.sample&&event.data==='sample-insights'){
       document.querySelector('[data-view="insights"]').click();
       document.querySelector('[data-theme-choice="light"]').click();
@@ -154,18 +174,18 @@ export function setupDesktop({current,request,mutate,escape,selectAccount,toast,
     $('markRead').disabled=!count;
     replace('notices',alerts.map(item=>'<li class="'+(item.at>readAt?'fresh':'')+'"><strong>'+escape(item.message)+'</strong><small>'+escape(new Date(item.at).toLocaleString(locale()))+'</small></li>').join('')||'<li>'+escape(t('inboxEmpty'))+'</li>');
   }
-  function notifications(accounts){
+  function notifications(accounts,background=false){
     alerts=accounts.flatMap(a=>(a.events||[]).filter(e=>['goalReached','cardsEmpty','disconnected'].includes(e.kind)).map(e=>{
       const game=e.kind==='goalReached'?' · '+(a.library?.find(g=>String(g.appid)===e.detail)?.name||'App '+e.detail):'';
       return {at:e.at,key:JSON.stringify([a.name,e.at,e.kind,e.detail]),message:a.label+' · '+t(e.kind==='goalReached'?'goalReached':'event_'+e.kind)+game};
     })).sort((a,b)=>b.at-a.at).slice(0,100);
     const fresh=known?alerts.filter(e=>!known.has(e.key)&&e.at>readAt):[];
     known=new Set(alerts.map(e=>e.key));
-    if(fresh.length&&$('trayAlerts').checked){
+    if(fresh.length&&$('trayAlerts').checked&&!document.body.classList.contains('anonymous')){
       const suffix=fresh.length>1?' (+'+(fresh.length-1)+')':'';
       bridge()?.postMessage('notify:'+fresh[0].message.slice(0,210)+suffix);
     }
-    showAlerts();
+    if(!background)showAlerts();
   }
   $('presets').onclick=event=>{
     const profile=event.target.closest('button')?.dataset.profile,a=current();
@@ -279,7 +299,7 @@ export function setupDesktop({current,request,mutate,escape,selectAccount,toast,
       metrics('plans',plans.map(p=>goalCard(p,true)).join('')||'<p>'+t('noPlans')+'</p><button data-go="library">'+t('seeLibrary')+'</button>');
     }
   }
-  return {render,preview,ready(){
+  return {render,preview,notifications,ready(){
     if(!ready){ready=true;bridge()?.postMessage('ready');}
   }};
 }

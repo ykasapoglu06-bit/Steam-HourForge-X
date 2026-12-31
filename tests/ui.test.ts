@@ -3,6 +3,32 @@ import { readFileSync } from "node:fs";
 // @ts-expect-error jsdom types are only used in this test.
 import { JSDOM } from "jsdom";
 let dom:any;
+it('opens sign-in for a restored profile without sending a silent connection request',async()=>{
+  dom=new JSDOM(readFileSync(new URL('../ui/index.html',import.meta.url),'utf8'),{url:'http://127.0.0.1:17321'});
+  const {window}=dom, {document}=window;
+  window.scrollTo=()=>{};
+  const profile={name:'restored',label:'Restored',status:'offline',needsSignIn:true,enabled:false,
+    gamesPlaying:[],library:[],priorityGames:[],cardQueue:[],queue:[],nextGames:[],manualGames:[],mode:'hours',authPhase:'idle'};
+  const fetch=vi.fn(async()=>Response.json({accounts:[profile]}));
+  for(const [key,value] of Object.entries({window,document,fetch,localStorage:window.localStorage,setInterval:()=>0}))vi.stubGlobal(key,value);
+  vi.resetModules();
+  // @ts-expect-error browser module
+  await import('../ui/app.js');
+  await vi.waitFor(()=>expect(document.querySelector('.account-card')).toBeTruthy());
+  document.querySelector('[data-language="tr"]').click();
+  document.querySelector('[data-view="accounts"]').click();
+  const button=document.querySelector('[data-manage]');
+  expect(button.textContent).toBe('Giriş yap');
+  expect(document.querySelector('.account-card .status').textContent).toBe('Giriş gerekli');
+  expect(document.querySelector('[data-control="start"]').hidden).toBe(true);
+  expect(document.getElementById('windowsStartRow').hidden).toBe(true);
+  const chooser=vi.spyOn(document.getElementById('importBackup'),'click');
+  document.getElementById('chooseBackup').click();
+  expect(chooser).toHaveBeenCalledOnce();
+  button.click();
+  expect(document.getElementById('loginPanel').hidden).toBe(false);
+  expect(fetch.mock.calls.flat()).not.toContain('/api/control');
+});
 it('uses selected-account details, refreshes on switch and displays recorded changes', async () => {
   dom = new JSDOM(readFileSync(new URL('../ui/index.html',import.meta.url),'utf8'), {url:'http://127.0.0.1:17321'});
   dom.window.scrollTo = () => {};
@@ -87,7 +113,7 @@ it('opens all seven views with three accounts and long names without missing con
  dom=new JSDOM(readFileSync(new URL('../ui/index.html',import.meta.url),'utf8'),{url:'http://127.0.0.1:17321'});dom.window.scrollTo=()=>{};
  dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false;};
  const accounts=Array.from({length:3},(_,i)=>({name:'demo-'+i,label:'Uzun hesap etiketi '+i,displayName:'A long display name with Türkçe İ ı '+i,status:'farming',connectedSince:Date.now(),steamId:'7656119800000000'+i,mode:'hours',gamesPlaying:[620],library:[{appid:620,name:'Long game title '+i,playtimeMinutes:120}],priorityGames:[620],rotationMinutes:30,cardQueue:[],cardStatus:'waiting',queue:[[620]],nextGames:[],manualGames:[],achievements:{}}));
- for(const [key,value]of Object.entries({window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,fetch:async()=>new Response(JSON.stringify({accounts,version:'3.2.1'})),setInterval:()=>0}))vi.stubGlobal(key,value);
+ for(const [key,value]of Object.entries({window:dom.window,document:dom.window.document,localStorage:dom.window.localStorage,fetch:async()=>new Response(JSON.stringify({accounts,version:JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version})),setInterval:()=>0}))vi.stubGlobal(key,value);
  vi.resetModules();
  // @ts-expect-error browser module is plain JavaScript.
  await import('../ui/app.js');const $=(id:string)=>dom.window.document.getElementById(id);

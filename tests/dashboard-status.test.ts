@@ -26,6 +26,16 @@ function query(selected: string, revision?: string | null) {
   return new URLSearchParams({ selected, revision: revision ?? "" });
 }
 
+it("only returns notification input in the background, without traversing the selected library", () => {
+  const a = account('first');
+  a.events = [{at:11,kind:'goalReached',detail:'42'}, {at:10,kind:'status',detail:'offline'}];
+  Object.defineProperty(a, 'library', {get(){throw Error('Accessed a hidden library');}});
+  const background = createStatusReader()([a], new URLSearchParams('background=1'));
+  expect(background.accounts).toEqual([{name:a.name,label:a.label,events:[a.events[0]]}]);
+  expect(background.detail).toBeUndefined();
+  expect(background.revision).toBeNull();
+});
+
 it("returns the first account on missing or invalid selection and handles an empty dashboard", () => {
   const read = createStatusReader();
   expect(read([])).toEqual({ accounts: [], selected: null, revision: null });

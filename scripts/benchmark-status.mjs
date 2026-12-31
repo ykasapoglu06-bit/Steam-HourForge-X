@@ -63,7 +63,7 @@ async function measure(server, params = "") {
 
 try {
   await new Promise((resolve, reject) => full.once("error", reject).listen(0, "127.0.0.1", resolve));
-  const runs = { full: [], first: [], unchanged: [] };
+  const runs = { full: [], first: [], unchanged: [], background: [] };
   // Warm each path once. First load has no cached client revision.
   for (let i = 0; i <= 11; i++) {
     const baseline = await measure(full);
@@ -72,8 +72,11 @@ try {
     const { selected, revision } = first.result;
     const poll = await measure(dashboard, "?" + new URLSearchParams({ selected, revision }));
     assert.equal("detail" in poll.result, false);
+    const background = await measure(dashboard, "?background=1");
+    assert.equal("detail" in background.result, false);
+    assert.ok(background.bytes < poll.bytes);
     if (i > 0) {
-      for (const [key, { bytes, ms }] of Object.entries({ full: baseline, first, unchanged: poll })) {
+      for (const [key, { bytes, ms }] of Object.entries({ full: baseline, first, unchanged: poll, background })) {
         runs[key].push({ bytes, ms });
       }
     }

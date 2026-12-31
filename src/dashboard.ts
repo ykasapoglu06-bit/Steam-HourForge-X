@@ -1,3 +1,4 @@
+import type {Hub} from './hub.js';
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { createStatusReader } from "./dashboard-status.js";
@@ -5,7 +6,7 @@ import type { AccountManager } from "./manager.js";
 
 export const APP_VERSION: string = JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 
-export async function startDashboard(manager: Pick<AccountManager, "getStates" | "control" | "addAccount" | "updatePreferences" | "lookupProfile" | "addGame" | "achievements" | "previewAchievements" | "completeAchievements" | "login" | "guard" | "removeAccount" | "setGoal" | "backup" | "previewBackup" | "restoreBackup" | "tokenStorage" | "setTokenProtection" | "applyProfile">, port = 17321, onShutdown?: () => void) {
+export async function startDashboard(manager: Pick<AccountManager, "getStates" | "control" | "addAccount" | "updatePreferences" | "lookupProfile" | "addGame" | "achievements" | "previewAchievements" | "completeAchievements" | "login" | "guard" | "removeAccount" | "setGoal" | "backup" | "previewBackup" | "restoreBackup" | "tokenStorage" | "setTokenProtection" | "applyProfile">, port = 17321, onShutdown?: () => void, smart?: (action:unknown)=>Promise<unknown>,hub?:Hub) {
   let closing=false;
   const readStatus = createStatusReader();
   let diskVersion: string | null = APP_VERSION;
@@ -19,7 +20,7 @@ export async function startDashboard(manager: Pick<AccountManager, "getStates" |
     } catch { diskVersion = null; }
     return diskVersion;
   }
-  const assetPaths=["/app.js","/desktop.js","/desktop.css","/de.js","/labels.js", "/style.css", "/refinement.css", "/i18n.js", "/icon.svg", "/logo.png", "/flags/tr.svg", "/flags/en.svg", "/logos/steamidcheck.svg", "/avatar.svg", "/logos/steam.ico", "/logos/vaclist.ico", "/logos/csrep.ico", "/logos/csstats.ico", "/logos/cswatch.png"];
+  const assetPaths=["/studio.js","/studio.css","/smart.js","/smart.css","/app.js","/desktop.js","/desktop.css","/de.js","/labels.js", "/style.css", "/refinement.css", "/i18n.js", "/icon.svg", "/logo.png", "/flags/tr.svg", "/flags/en.svg", "/logos/steamidcheck.svg", "/avatar.svg", "/logos/steam.ico", "/logos/vaclist.ico", "/logos/csrep.ico", "/logos/csstats.ico", "/logos/cswatch.png"];
   // Keep HTML, JS and CSS from the same launch, even when files are updated on disk.
   const assets=new Map(['/',...assetPaths].map(path=>[path,readFileSync(new URL('../ui/'+(path==='/'?'index.html':path.slice(1)),import.meta.url))]));
   const server = createServer(async (req, res) => {
@@ -41,20 +42,21 @@ export async function startDashboard(manager: Pick<AccountManager, "getStates" |
       res.writeHead(200, { 'Content-Type': contentType + '; charset=utf-8' });
       res.end(assets.get(req.url!)); return;
     }
+    if(hub&&req.url!=='/api/unlock'&&!hub.allowed(req.headers['x-hourforge-panel']))return json(423,{error:'LOCKED'});
     if (req.method === "GET" && (req.url === "/api/status" || req.url?.startsWith("/api/status?"))) {
       const params = new URL(req.url, origin).searchParams;
       return json(200, { app: "Steam HourForge X", version: APP_VERSION, diskVersion: installedVersion(),
         shuttingDown: closing, serverTime: Date.now(), ...readStatus(manager.getStates(), params) });
     }
     if(closing&&req.method==='POST'&&req.url!=='/api/shutdown')return json(503,{error:'APP_SHUTTING_DOWN'});
-    if (req.method === "POST" && ["/api/work-profile", "/api/token-storage", "/api/backup", "/api/backup-preview", "/api/backup-restore", "/api/goal", "/api/shutdown", "/api/control", "/api/accounts", "/api/preferences", "/api/profile", "/api/games", "/api/achievements", "/api/achievement-preview", "/api/achievement-complete", "/api/login", "/api/guard", "/api/remove-account"].includes(req.url ?? "")) {
+    if (req.method === "POST" && ["/api/unlock","/api/studio","/api/smart","/api/work-profile", "/api/token-storage", "/api/backup", "/api/backup-preview", "/api/backup-restore", "/api/goal", "/api/shutdown", "/api/control", "/api/accounts", "/api/preferences", "/api/profile", "/api/games", "/api/achievements", "/api/achievement-preview", "/api/achievement-complete", "/api/login", "/api/guard", "/api/remove-account"].includes(req.url ?? "")) {
       const mediaType = req.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
       if (req.headers.origin !== origin || mediaType !== "application/json") return json(403, { error: "LOCAL_ONLY" });
       try {
         const chunks: Buffer[] = [];
         // Allow the settings file plus the JSON envelope for a restore request.
         const importsBackup = req.url === '/api/backup-preview' || req.url === '/api/backup-restore';
-        const limit = req.url === '/api/achievement-complete' || req.url === '/api/preferences' ? 1024 * 1024 : importsBackup ? 8*1024*1024+128 : 8192;
+        const limit = req.url==='/api/studio'?16*1024*1024:req.url === '/api/achievement-complete' || req.url === '/api/preferences' ? 1024 * 1024 : importsBackup ? 8*1024*1024+128 : 8192;
         let bytes = 0;
         for await (const part of req) {
           const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part);
@@ -65,6 +67,9 @@ export async function startDashboard(manager: Pick<AccountManager, "getStates" |
         if(closing && req.url !== '/api/shutdown')return json(503,{error:'APP_SHUTTING_DOWN'});
         const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (!data || typeof data !== 'object' || Array.isArray(data)) return json(400, { error: "INVALID_SETTINGS" });
+        if(req.url==='/api/unlock'&&hub)return json(200,hub.unlock(data.pin));
+        if(req.url==='/api/studio'&&hub)return json(200,await hub.run(data));
+        if(req.url==='/api/smart'&&smart)return json(200,await smart(data.action));
         if(req.url==='/api/backup')return json(200,manager.backup());
         if(req.url==='/api/backup-preview')return json(200,manager.previewBackup(data.backup));
         if(req.url==='/api/backup-restore'){await manager.restoreBackup(data.backup,data.confirmed===true);return json(200,{ok:true});}

@@ -1,6 +1,17 @@
 <img align="right" src="ui/logo.png" alt="" width="76">
 
-# Steam HourForge X 3.2 — Desktop Edition
+# Steam HourForge X 4.0 — Desktop Edition
+
+[![Download for Windows](https://img.shields.io/badge/Windows_x64-Download-154d77?style=for-the-badge&logo=windows)](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest)
+![Downloads](https://img.shields.io/github/downloads/ykasapoglu06-bit/Steam-HourForge-X/total)
+
+Open **Studio** in the top bar to group accounts, set weekly schedules, filter games and export reports. Use **Protection** to transfer settings and history. For optional remote control, verify both the TLS fingerprint and pairing code on a trusted local network.
+
+[Roadmap](docs/ROADMAP.md) · [Changes](docs/CHANGELOG.md) · [Preview](docs/HourForge.gif)
+
+![Studio · Weekly schedule](docs/schedule-en.png)
+
+Run Setup.exe on Windows x64 or use the portable build. Exit from the tray before upgrading. Health contains Ultra Eco, game mode, shortcuts, alerts and resource monitoring. Insights includes Steam Wrapped. Daily backups in data/automatic-backups exclude sessions.
 
 **Set Steam playtime goals, track eligible card drops and manage multiple accounts on your PC.**
 
@@ -13,7 +24,7 @@ English · [Türkçe](README.tr.md) · [Steam HourForge X website and demo](http
 
 **[Download for Windows](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/releases/latest)** · [Windows setup](#get-started-on-windows) · [Local data](#local-data-and-privacy) · [Report a bug](https://github.com/ykasapoglu06-bit/Steam-HourForge-X/issues/new?template=bug_report.yml)
 
-![Steam HourForge X desktop dashboard with sample accounts](docs/desktop-dashboard.png)
+![Steam HourForge X desktop dashboard with sample accounts](docs/desktop-4-en.png)
 
 Already played Portal 2 for 2 h 30 min? Set a 4 h goal. Once Steam reports the remaining 90 minutes, HourForge removes it from the queue.
 
@@ -33,7 +44,15 @@ Already played Portal 2 for 2 h 30 min? Set a 4 h goal. Once Steam reports the r
 | Profile shortcuts | Show Steam avatars, SteamID64, Steam2 ID and vanity paths; open Steam and five account-service sites. |
 | Local preferences | Remember account labels, priorities, rotation periods and language selection. |
 
-## Desktop Edition 3.2
+## Windows startup and memory use
+
+**Accounts → Start with Windows** adds a shortcut to the current user's Startup folder. The tray menu has the same control. New installations default to off. Before moving the program, turn the setting off and enable it again in the new location. If you disabled the entry in Windows Startup apps, enable it there too.
+
+At Windows sign-in the dashboard opens and enabled accounts with valid saved logins reconnect. Disconnected accounts stay offline and paused accounts stay paused. A settings backup contains no Steam sessions. On a new PC, select **Sign in** on each restored account card.
+
+Minimizing the window or sending it to the tray requests lower memory usage. The hidden dashboard checks for notifications every 15 seconds when alerts are enabled and stops polling when alerts are off. Restoring the window refreshes the dashboard immediately.
+
+## Library and game queue
 
 **Large libraries.** Browse 60 games per page in library and profile results, or 40 groups per queue page. Select a range to jump directly to a page. Search covers all pages. Select a queue result to open the first matching group.
 

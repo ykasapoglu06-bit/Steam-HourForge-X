@@ -1,0 +1,51 @@
+#openStudio{font-weight:750;letter-spacing:.03em;border:1px solid var(--accent);color:var(--accent);padding:6px 12px;background:var(--surface)}
+#studio{width:min(1050px,95vw);max-width:95vw;height:min(820px,92vh);max-height:92vh;padding:0;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:20px;box-shadow:0 24px 90px #0006}
+#studio[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;overflow:hidden}
+#studio::backdrop,#pinGate::backdrop{background:#020b18bb;backdrop-filter:blur(8px)}
+.xhead,#studioNav,.xrow,#studio label{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.xhead{justify-content:space-between;padding:16px 22px;background:var(--surface);letter-spacing:.14em}
+#studioTitle em{color:var(--accent);font-style:normal}
+#studioNav{padding:10px 18px;border-block:1px solid var(--line);gap:6px}
+#studio button,#studio input,#studio select,#pinGate input{background:var(--raised);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:9px 12px;min-width:0;max-width:100%;height:auto;width:auto;font-size:13px;cursor:pointer}
+#studio :is(button:hover,button[aria-pressed=true]){border-color:var(--accent);color:var(--accent)}
+#studio input[type=color]{padding:2px;width:42px;height:34px}
+#studio input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent)}
+#studioPane{overflow:auto;padding:18px;overscroll-behavior:contain}
+#studioMessage{display:block;min-height:30px;padding:4px 20px;color:var(--accent);overflow-wrap:anywhere}
+#studio section{border:1px solid var(--line);background:var(--surface);padding:18px;border-radius:16px;margin:0 0 14px;overflow-wrap:anywhere}
+#studio h3{font-size:16px;margin:0 0 14px}
+#studio p,#studio label{font-size:13px;line-height:1.65;color:var(--muted)}
+#studio label{min-width:130px}
+#studio pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.xrow{margin:10px 0}
+#fleet{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px}
+#fleet section{cursor:grab;margin:0}
+.xavatar{width:46px;height:46px;object-fit:cover;border-radius:14px}
+#gameRows{overflow:auto;max-height:40vh}
+#gameRows label{padding:7px;border-bottom:1px solid var(--line)}
+.heat{display:grid;grid-template-rows:repeat(7,11px);grid-auto-flow:column;grid-auto-columns:minmax(5px,1fr);gap:3px}
+.heat i{border-radius:2px;background:var(--raised)}
+.heat i.v2{background:color-mix(in srgb,var(--accent) 40%,var(--surface))}
+.heat i.v3{background:color-mix(in srgb,var(--accent) 70%,var(--surface))}
+.heat i.v4{background:var(--accent)}
+.bar{display:grid;grid-template-columns:minmax(100px,1fr) 2fr 88px;gap:12px;align-items:center;margin:8px 0;font-size:13px}
+.bar meter{width:100%}
+#stats>div{cursor:grab}
+body.locked>:not(#pinGate){visibility:hidden!important}
+body.anonymous :is(.identity,.account-item strong,.rail-avatar,.account-avatar,.xavatar,.profile-identity,.account-identity,.account-label,#accountLabel,#accountSelector,#notices,#miniAccount,#healthSummary,#healthEvents,#compare,#statsInfo,.login-panel h2,.service-links,#samAccount,#accountCheck,#tokenLabel,#backupPreview,#editLabel,#previewMove,#studioMessage,#removeLabel,#tagline,#profileLink,#badgesLink,#cardBadgeLink,#studioPane h3,#loginName,#steamUsername){filter:blur(8px);user-select:none}
+body.anonymous :is(.service-links,#profileLink,#badgesLink,#cardBadgeLink){pointer-events:none}
+body .rail{overflow-y:auto}
+body.slimRail .app-shell{grid-template-columns:76px minmax(0,1fr)}
+body.slimRail .rail{overflow-x:hidden;padding-inline:10px}
+body.slimRail .rail :is(.brand span,.account-item span,.account-item b,nav button span,.account-heading,.rail-footer){display:none}
+body.slimRail .rail nav button{font-size:0;gap:0;justify-content:center}
+body.slimRail .brand img{width:44px;height:44px}
+body.poster .game-grid img{height:180px;object-fit:cover}
+body .workspace{isolation:isolate;position:relative}
+body .workspace:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:var(--paper,none) center/cover;filter:blur(var(--soft,0px));opacity:.34}
+body.glassX :is(.panel,.account-card,.preset-strip){background:color-mix(in srgb,var(--surface) 77%,transparent);backdrop-filter:blur(16px)}
+body.auroraX .workspace:before{background-image:linear-gradient(120deg,#28e1a844,transparent 45%,#9966ff66),var(--paper,none);background-size:180% 150%,cover;animation:drift var(--pace) ease-in-out infinite alternate}
+body.aurora .app-shell main{animation-duration:var(--pace,22s)}
+@media(prefers-reduced-motion:reduce){body.auroraX .workspace:before{animation:none}}
+@media(max-width:1050px){#overall{display:none}#openStudio{padding:5px;font-size:12px}}
+@media print{body>:not(#studio),#studio>:not(#studioPane),#studioPane>:not(#printable){display:none!important}#studio[open],#studioPane,#printable,#printable section{display:block!important;position:static!important;overflow:visible!important;max-height:none!important;height:auto!important;width:100%!important;background:white!important;color:black!important;box-shadow:none!important}#printable *{color:black!important;print-color-adjust:exact}#studio::backdrop{background:white}}

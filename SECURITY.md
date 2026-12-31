@@ -4,6 +4,10 @@ English · [Türkçe](#türkçe)
 
 ## English
 
+Studio's optional phone service listens on one private IPv4 address only after a QR request. Check the SHA-256 certificate fingerprint on the phone before trusting this temporary certificate. If the browser cannot show the fingerprint, do not proceed. Compare the six-digit code before approving access. A paired device can pause or resume all accounts for up to eight hours. Disable access or revoke the device when finished. Never forward this port.
+
+The PIN gates the local dashboard. It cannot protect files from other applications running under the same Windows account. Transfer files include identifiable profile settings, game history and Steam IDs. Keep them private. A checksum helps detect changes but does not identify the publisher. Verify the origin of any installer independently.
+
 New environment-based profiles receive separate local IDs. Keep the matching environment variables available for future sign-ins. Signing out or signing in manually removes that association. Upgrading does not rewrite previously saved passwords or logs. Treat old configuration files, logs and backups as private. Local IDs are stable, and labels and game lists can identify you.
 
 The dashboard binds to `127.0.0.1` by default. Do not expose it through port forwarding or a public reverse proxy. The optional Docker container binds internally to all interfaces, while the example Compose file publishes only to host loopback.
@@ -19,6 +23,10 @@ External account-service buttons open only the selected profile's public SteamID
 If reporting a security issue, do not post tokens, full account configuration or unredacted logs publicly. Use GitHub’s private vulnerability reporting button in the Security tab if it is available. Otherwise, ask the maintainer for a private reporting channel without publishing exploit details or credentials.
 
 ## Türkçe
+
+Studio telefon servisi yalnızca QR isteğinden sonra bir özel IPv4 adresinde açılır. Geçici sertifikaya güvenmeden önce SHA-256 parmak izini telefondan doğrulayın. Tarayıcı parmak izini göstermiyorsa devam etmeyin. Bilgisayarda onay vermeden önce altı haneli kodları karşılaştırın. Eşleşen cihaz sekiz saate kadar tüm hesapları duraklatabilir ve sürdürebilir. İşiniz bitince erişimi kapatın. Bu portu internete yönlendirmeyin.
+
+PIN yerel paneli kilitler. Aynı Windows hesabında çalışan başka programların dosya erişimini engellemez. Aktarım dosyaları kişisel ayarları, oyun geçmişini ve Steam kimliklerini içerir. Dosyaları özel tutun. Sağlama toplamı yayıncı kimliğini doğrulamaz. Kurulum dosyasının kaynağını ayrıca doğrulayın.
 
 Ortam değişkenleriyle kurulan yeni profiller ayrı yerel kimlik alır. Sonraki girişler için ilgili ortam değişkenlerini koru. Profilden çıkış veya panelden yeni giriş bu bağlantıyı kaldırır. Güncelleme önceden yazılmış şifreleri ve günlükleri değiştirmez. Eski yapılandırma, günlük ve yedek dosyalarını gizli tut. Yerel kimlikler sabittir. Etiketler ve oyun listeleri seni tanımlayabilir.
 
