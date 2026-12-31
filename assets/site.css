@@ -237,3 +237,4 @@ footer p {font-size:14px; color:var(--quiet); margin-top:17px}
   html {scroll-behavior:smooth}
   .primary,.view,#demo {transition:background-color .16s,color .16s}
 }
+.tour{padding:60px 0}.tour video{display:block;width:100%;max-width:100%;height:auto;border-radius:18px;margin-top:24px;border:1px solid #33435a}.tour p{line-height:1.6}
