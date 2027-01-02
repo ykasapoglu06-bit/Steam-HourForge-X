@@ -98,6 +98,13 @@ h1 {font-size:clamp(64px,7.25vw,100px); letter-spacing:-.055em; line-height:.97;
 #demo {margin-top:3.4cqw; background:#112f4f; color:#bcefff; border:1px solid #26547a; border-radius:40px; min-height:44px; gap:8px; font:600 max(14px,3.6cqw)/1.2 var(--type); padding:2.65cqw 4.3cqw}
 #demo svg {color:var(--cyan); display:block}
 #demo:hover {background:#164069; border-color:#52b8fa}
+.app-demo {
+  display:block;
+  width:100%;
+  height:min(66.5625vw + 112px, 964px);
+  border:0;
+  background:radial-gradient(ellipse at center,#16314a,transparent 72%);
+}
 .block {padding-block:clamp(64px,6.5vw,100px); display:grid; gap:7%; align-items:start}
 .features {grid-template-columns:30% 1fr; gap:5%; align-items:center}
 .views {margin-top:27px}

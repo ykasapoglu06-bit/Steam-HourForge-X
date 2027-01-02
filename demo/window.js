@@ -2,7 +2,12 @@ const $ = (id) => document.getElementById(id);
 const shell = $("shell"),
   frame = document.querySelector("iframe"),
   stage = $("stage");
-const en = new URLSearchParams(location.search).get("lang") === "en";
+const params = new URLSearchParams(location.search);
+const en = params.get("lang") === "en";
+if (params.has("embed")) {
+  document.querySelector("footer a").hidden = true;
+  document.body.style.background = "transparent";
+}
 if (en) {
   document.documentElement.lang = "en";
   document.querySelector("a").href = "../en/";
