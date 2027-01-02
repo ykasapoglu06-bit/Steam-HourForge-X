@@ -1,20 +1,125 @@
-*{box-sizing:border-box}
-body{margin:0;background:radial-gradient(ellipse at 50% 35%,#16314a,#081422 58%,#060d18);color:#edf5fc;font:13px "Segoe UI",sans-serif}
-#stage{height:calc(100dvh - 44px);display:grid;place-items:center;perspective:2200px;overflow:hidden;grid-template:100% / 100%}
-#shell{overflow:hidden;border-radius:8px;outline:1px solid #ffffff38;background:#101922;box-shadow:0 38px 90px #000a,0 12px 25px #0008;transform:scale(var(--s)) translateY(var(--lift,0px)) rotateX(var(--x,2deg)) rotateY(var(--y,-4deg));transition:transform .42s cubic-bezier(.2,.7,.2,1),box-shadow .4s}
-#shell.flat,#shell:hover,#shell:focus-within{transform:scale(var(--s));box-shadow:0 12px 44px #0009}
-header,footer{display:flex;align-items:center}
-header{height:32px;background:#202020;color:white;font-size:12px;user-select:none}
-header img{width:16px;height:16px;margin:0 8px}
-header span{flex:1;white-space:pre}
-button,a{color:inherit;background:none;border:0;cursor:pointer;text-decoration:none}
-header button{height:100%;width:46px;font:10px "Segoe Fluent Icons","Segoe MDL2 Assets",sans-serif}
-button:hover{background:#ffffff20}
-#close:hover{background:#c42b1c}
-button:active{transform:scale(.96)}
-iframe{border:0;width:100%;height:calc(100% - 32px);display:block}
-footer{padding:0 2vw;height:44px;justify-content:center;gap:24px;color:#a8bacd;font-size:12px}
-footer a,footer button{color:#76dcff;white-space:nowrap}
-footer button{border:1px solid;padding:5px}
-@media(max-width:700px){footer{font-size:10px;gap:10px}}
-@media(prefers-reduced-motion:reduce){#shell{transition:none;transform:scale(var(--s))}}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: radial-gradient(
+    ellipse at 50% 35%,
+    #16314a,
+    #081422 58%,
+    #060d18
+  );
+  color: #edf5fc;
+  font:
+    13px "Segoe UI",
+    sans-serif;
+}
+#stage {
+  height: calc(100dvh - 44px);
+  display: grid;
+  place-items: center;
+  perspective: 2200px;
+  overflow: hidden;
+  grid-template: 100% / 100%;
+}
+#shell {
+  overflow: hidden;
+  border-radius: 8px;
+  outline: 1px solid #ffffff38;
+  background: #101922;
+  box-shadow:
+    0 38px 90px #000a,
+    0 12px 25px #0008;
+  transform: scale(var(--s)) translateY(var(--lift, 0px))
+    rotateX(var(--x, 2deg)) rotateY(var(--y, -4deg));
+  transition:
+    transform 0.42s cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 0.4s;
+}
+#shell.flat,
+#shell:hover,
+#shell:focus-within {
+  transform: scale(var(--s));
+  box-shadow: 0 12px 44px #0009;
+}
+header,
+footer {
+  display: flex;
+  align-items: center;
+}
+header {
+  height: 32px;
+  background: #202020;
+  color: white;
+  font-size: 12px;
+  user-select: none;
+}
+header img {
+  width: 16px;
+  height: 16px;
+  margin: 0 8px;
+}
+header span {
+  flex: 1;
+  white-space: pre;
+}
+button,
+a {
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: none;
+}
+header button {
+  height: 100%;
+  width: 46px;
+  font:
+    10px "Segoe Fluent Icons",
+    "Segoe MDL2 Assets",
+    sans-serif;
+}
+button:hover {
+  background: #ffffff20;
+}
+#close:hover {
+  background: #c42b1c;
+}
+button:active {
+  transform: scale(0.96);
+}
+iframe {
+  border: 0;
+  width: 100%;
+  height: calc(100% - 32px);
+  display: block;
+}
+footer {
+  padding: 0 2vw;
+  height: 44px;
+  justify-content: center;
+  gap: 24px;
+  color: #a8bacd;
+  font-size: 12px;
+}
+footer a,
+footer button {
+  color: #76dcff;
+  white-space: nowrap;
+}
+footer button {
+  border: 1px solid;
+  padding: 5px;
+}
+@media (max-width: 700px) {
+  footer {
+    font-size: 10px;
+    gap: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #shell {
+    transition: none;
+    transform: scale(var(--s));
+  }
+}
