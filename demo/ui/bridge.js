@@ -27,6 +27,7 @@ function fill(){
 new MutationObserver(fill).observe(document.documentElement,{childList:true,subtree:true});
 addEventListener('submit',fill,true);
 addEventListener('focusin',e=>{if(Object.hasOwn(fields,e.target.id))fill()});
+HTMLAnchorElement.prototype.click=function(){tell('notice:Demo · '+(this.download||this.hostname))};
 addEventListener('click',e=>{
  const a=e.target.closest('a');
  if(a){e.preventDefault();tell('notice:Demo Â· '+(a.download||a.hostname))}
@@ -47,6 +48,7 @@ function connect(a){
 }
 function control(a,op){
  if(op==='stop'||op==='logout'){
+  if(a.connectedSince)a.events.unshift({at:Date.now(),kind:'disconnected',detail:''});
   Object.assign(a,{status:'offline',connectedSince:null,authPhase:'idle',qrCode:null,needsSignIn:op==='logout'||!!a.needsSignIn});
   if(op==='logout')delete a.steamId;
   return;
@@ -75,7 +77,7 @@ function goals(a,ids,minutes,pace){
   else{a.hourGoals[id]=minutes;if(pace!=null)a.goalPace[id]=pace}
  }
  const done=a.library.filter(g=>a.hourGoals[g.appid]&&g.playtimeMinutes>=a.hourGoals[g.appid]);
- for(const g of done)if(!a.completedGoalIds.includes(g.appid))a.events.unshift({at:Date.now(),kind:'goalReached',detail:g.name});
+ for(const g of done)if(!a.completedGoalIds.includes(g.appid))a.events.unshift({at:Date.now(),kind:'goalReached',detail:String(g.appid)});
  a.completedGoalIds=done.map(g=>g.appid);
  a.eligibleGameCount=a.library.length-done.length;
  a.eligiblePriorityCount=a.priorityGames.filter(id=>!a.completedGoalIds.includes(id)).length;
@@ -85,7 +87,8 @@ function stats(a,i){
  const days={};
  for(let n=0;n<30;n++){
   const d=new Date();d.setDate(d.getDate()-n);
-  days[d.toLocaleDateString('sv-SE')]={minutes:30+(n*47+i*81)%210};
+  const minutes=30+(n*47+i*81)%210;
+  days[d.toLocaleDateString('sv-SE')]={minutes,games:{100:minutes-15,101:15}};
  }
  return {name:a.name,label:a.label,days,historyOK:true,games:a.library.length,minutes:a.library.reduce((s,g)=>s+g.playtimeMinutes,0),totals:Object.values(a.achievements).reduce(([x,y],r)=>[x+r.unlocked,y+r.total],[0,0])};
 }

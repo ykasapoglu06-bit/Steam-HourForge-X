@@ -16,5 +16,5 @@ iframe{border:0;width:100%;height:calc(100% - 32px);display:block}
 footer{padding:0 2vw;height:44px;justify-content:center;gap:24px;color:#a8bacd;font-size:12px}
 footer a,footer button{color:#76dcff;white-space:nowrap}
 footer button{border:1px solid;padding:5px}
-@media(max-width:700px){footer{font-size:10px;gap:10px}#stage{overflow:auto;place-items:safe center}}
+@media(max-width:700px){footer{font-size:10px;gap:10px}}
 @media(prefers-reduced-motion:reduce){#shell{transition:none;transform:scale(var(--s))}}

@@ -14,7 +14,7 @@ function layout(){
  const sw=stage.clientWidth,sh=stage.clientHeight;
  if(max){w=sw;h=sh-32}
  shell.style.width=w+'px';shell.style.height=h+32+'px';
- shell.style.opacity=glass&&mini?.86:1;
+ shell.style.opacity=glass && mini ? 0.86 : 1;
  shell.style.setProperty('--s',max?1:Math.min(1,(sw-24)/w,(sh-28)/(h+32)));
  $('max').textContent=max?'\ue923':'\ue922';
  shell.classList.toggle('flat',max);
