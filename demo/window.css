@@ -14,6 +14,9 @@ body {
     13px "Segoe UI",
     sans-serif;
 }
+body.embedded {
+  background: radial-gradient(ellipse at center, #16314a, #060d18 72%);
+}
 #stage {
   height: calc(100dvh - 44px);
   display: grid;
@@ -89,6 +92,7 @@ button:active {
   transform: scale(0.96);
 }
 iframe {
+  background: #0b1119;
   border: 0;
   width: 100%;
   height: calc(100% - 32px);

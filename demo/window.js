@@ -6,7 +6,7 @@ const params = new URLSearchParams(location.search);
 const en = params.get("lang") === "en";
 if (params.has("embed")) {
   document.querySelector("footer a").hidden = true;
-  document.body.style.background = "transparent";
+  document.body.classList.add("embedded");
 }
 if (en) {
   document.documentElement.lang = "en";
@@ -105,4 +105,4 @@ addEventListener("message", (e) => {
 });
 addEventListener("resize", layout);
 layout();
-frame.src = "./ui/" + (en ? "?lang=en" : "");
+frame.src = "./ui/?lang=" + (en ? "en" : "tr") + "&v=2";
